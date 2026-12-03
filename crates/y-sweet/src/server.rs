@@ -3,10 +3,11 @@ use axum::{
     body::Bytes,
     extract::{
         ws::{Message, WebSocket},
-        DefaultBodyLimit, Path, Query, Request, State, WebSocketUpgrade,
+        DefaultBodyLimit, FromRequestParts, Path, Query, Request, State, WebSocketUpgrade,
     },
     http::{
         header::{HeaderMap, HeaderName},
+        request::Parts,
         StatusCode,
     },
     middleware::{self, Next},
@@ -20,6 +21,7 @@ use futures::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    convert::Infallible,
     sync::{Arc, RwLock},
     time::Duration,
 };
@@ -349,15 +351,15 @@ impl Server {
             .route("/ready", get(ready))
             .route("/check_store", post(check_store))
             .route("/check_store", get(check_store_deprecated))
-            .route("/doc/ws/:doc_id", get(handle_socket_upgrade_deprecated))
+            .route("/doc/ws/{doc_id}", get(handle_socket_upgrade_deprecated))
             .route("/doc/new", post(new_doc))
-            .route("/doc/:doc_id/auth", post(auth_doc))
-            .route("/doc/:doc_id/as-update", get(get_doc_as_update_deprecated))
-            .route("/doc/:doc_id/update", post(update_doc_deprecated))
-            .route("/d/:doc_id/as-update", get(get_doc_as_update))
-            .route("/d/:doc_id/update", post(update_doc))
+            .route("/doc/{doc_id}/auth", post(auth_doc))
+            .route("/doc/{doc_id}/as-update", get(get_doc_as_update_deprecated))
+            .route("/doc/{doc_id}/update", post(update_doc_deprecated))
+            .route("/d/{doc_id}/as-update", get(get_doc_as_update))
+            .route("/d/{doc_id}/update", post(update_doc))
             .route(
-                "/d/:doc_id/ws/:doc_id2",
+                "/d/{doc_id}/ws/{doc_id2}",
                 get(handle_socket_upgrade_full_path),
             )
             .with_state(self.clone())
@@ -365,7 +367,7 @@ impl Server {
 
     pub fn single_doc_routes(self: &Arc<Self>) -> Router {
         Router::new()
-            .route("/ws/:doc_id", get(handle_socket_upgrade_single))
+            .route("/ws/{doc_id}", get(handle_socket_upgrade_single))
             .route("/as-update", get(get_doc_as_update_single))
             .route("/update", post(update_doc_single))
             .with_state(self.clone())
@@ -445,7 +447,7 @@ struct HandlerParams {
 async fn get_doc_as_update(
     State(server_state): State<Arc<Server>>,
     Path(doc_id): Path<String>,
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    AuthHeader(auth_header): AuthHeader,
 ) -> Result<Response, AppError> {
     // All authorization types allow reading the document.
     let token = get_token_from_header(auth_header);
@@ -464,7 +466,7 @@ async fn get_doc_as_update(
 async fn get_doc_as_update_deprecated(
     Path(doc_id): Path<String>,
     State(server_state): State<Arc<Server>>,
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    auth_header: AuthHeader,
 ) -> Result<Response, AppError> {
     tracing::warn!("/doc/:doc_id/as-update is deprecated; call /doc/:doc_id/auth instead and then call as-update on the returned base URL.");
     get_doc_as_update(State(server_state), Path(doc_id), auth_header).await
@@ -473,7 +475,7 @@ async fn get_doc_as_update_deprecated(
 async fn update_doc_deprecated(
     Path(doc_id): Path<String>,
     State(server_state): State<Arc<Server>>,
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    auth_header: AuthHeader,
     body: Bytes,
 ) -> Result<Response, AppError> {
     tracing::warn!("/doc/:doc_id/update is deprecated; call /doc/:doc_id/auth instead and then call update on the returned base URL.");
@@ -482,7 +484,7 @@ async fn update_doc_deprecated(
 
 async fn get_doc_as_update_single(
     State(server_state): State<Arc<Server>>,
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    auth_header: AuthHeader,
 ) -> Result<Response, AppError> {
     let doc_id = server_state.get_single_doc_id()?;
     get_doc_as_update(State(server_state), Path(doc_id), auth_header).await
@@ -491,7 +493,7 @@ async fn get_doc_as_update_single(
 async fn update_doc(
     Path(doc_id): Path<String>,
     State(server_state): State<Arc<Server>>,
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    AuthHeader(auth_header): AuthHeader,
     body: Bytes,
 ) -> Result<Response, AppError> {
     let token = get_token_from_header(auth_header);
@@ -653,7 +655,7 @@ async fn handle_socket(
                         let _ = tokio::time::timeout(CLOSE_TIMEOUT, sink.send(Message::Close(None))).await;
                         break;
                     }
-                    if let Err(e) = sink.send(Message::Ping(vec![])).await {
+                    if let Err(e) = sink.send(Message::Ping(Bytes::new())).await {
                         tracing::info!(?e, "Error sending ping, closing connection");
                         break;
                     }
@@ -663,7 +665,7 @@ async fn handle_socket(
     });
 
     let connection = DocConnection::new(awareness, authorization, move |bytes| {
-        if let Err(e) = send.try_send(bytes.to_vec()) {
+        if let Err(e) = send.try_send(Bytes::copy_from_slice(bytes)) {
             tracing::warn!(?e, "Error sending message");
         }
     });
@@ -711,7 +713,7 @@ async fn handle_socket(
 }
 
 async fn check_store(
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    AuthHeader(auth_header): AuthHeader,
     State(server_state): State<Arc<Server>>,
 ) -> Result<Json<Value>, AppError> {
     server_state.check_auth(auth_header)?;
@@ -726,7 +728,7 @@ async fn check_store(
 }
 
 async fn check_store_deprecated(
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    auth_header: AuthHeader,
     State(server_state): State<Arc<Server>>,
 ) -> Result<Json<Value>, AppError> {
     tracing::warn!(
@@ -741,7 +743,7 @@ async fn ready() -> Result<Json<Value>, AppError> {
 }
 
 async fn new_doc(
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    AuthHeader(auth_header): AuthHeader,
     State(server_state): State<Arc<Server>>,
     Json(body): Json<DocCreationRequest>,
 ) -> Result<Json<NewDocResponse>, AppError> {
@@ -772,7 +774,7 @@ async fn new_doc(
 }
 
 async fn auth_doc(
-    auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
+    AuthHeader(auth_header): AuthHeader,
     TypedHeader(host): TypedHeader<headers::Host>,
     State(server_state): State<Arc<Server>>,
     Path(doc_id): Path<String>,
@@ -831,6 +833,24 @@ async fn auth_doc(
     }))
 }
 
+/// The `Authorization: Bearer` header, or `None` if it is missing or malformed.
+///
+/// axum 0.7's `Option<TypedHeader<_>>` treated a malformed header (for example `Basic`
+/// credentials added by a proxy) as missing. axum 0.8's rejects it with a 400 instead. This
+/// keeps the old behavior: such requests get a 401 when auth is on, and are allowed when it
+/// is off.
+struct AuthHeader(Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>);
+
+impl<S: Send + Sync> FromRequestParts<S> for AuthHeader {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(
+            TypedHeader::from_request_parts(parts, state).await.ok(),
+        ))
+    }
+}
+
 fn get_token_from_header(
     auth_header: Option<TypedHeader<headers::Authorization<headers::authorization::Bearer>>>,
 ) -> Option<String> {
@@ -880,7 +900,7 @@ mod test {
         let doc_id = server_state.create_doc().await.unwrap();
 
         let token = auth_doc(
-            None,
+            AuthHeader(None),
             TypedHeader(headers::Host::from(http::uri::Authority::from_static(
                 "localhost",
             ))),
@@ -899,6 +919,46 @@ mod test {
         assert_eq!(token.url, expected_url);
         assert_eq!(token.doc_id, doc_id);
         assert!(token.token.is_none());
+    }
+
+    /// axum 0.8 panics on old-style `/:param` captures when building the router.
+    #[tokio::test]
+    async fn test_routes_build() {
+        let server_state = Arc::new(
+            Server::new(
+                None,
+                Duration::from_secs(60),
+                None,
+                None,
+                CancellationToken::new(),
+                true,
+                None,
+                false,
+            )
+            .await
+            .unwrap(),
+        );
+        let _ = server_state.routes();
+        let _ = server_state.single_doc_routes();
+    }
+
+    #[tokio::test]
+    async fn test_auth_header_extractor() {
+        async fn extract(value: Option<&str>) -> Option<String> {
+            let mut builder = http::Request::builder();
+            if let Some(value) = value {
+                builder = builder.header("authorization", value);
+            }
+            let (mut parts, _) = builder.body(()).unwrap().into_parts();
+            let Ok(AuthHeader(header)) = AuthHeader::from_request_parts(&mut parts, &()).await;
+            get_token_from_header(header)
+        }
+
+        assert_eq!(extract(Some("Bearer abc")).await, Some("abc".to_string()));
+        assert_eq!(extract(None).await, None);
+        // Malformed headers count as missing rather than rejecting the request.
+        assert_eq!(extract(Some("Basic dXNlcjpwYXNz")).await, None);
+        assert_eq!(extract(Some("Bearer")).await, None);
     }
 
     #[tokio::test]
@@ -920,7 +980,7 @@ mod test {
         let doc_id = server_state.create_doc().await.unwrap();
 
         let token = auth_doc(
-            None,
+            AuthHeader(None),
             TypedHeader(headers::Host::from(http::uri::Authority::from_static(
                 "localhost",
             ))),
