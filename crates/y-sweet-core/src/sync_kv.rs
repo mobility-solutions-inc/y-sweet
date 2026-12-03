@@ -11,6 +11,22 @@ use std::{
 };
 use yrs_kvstore::{DocOps, KVEntry};
 
+// Snapshots in the store were written by bincode 1's `bincode::serialize`. bincode 2's
+// `config::legacy()` (little-endian, fixed-width ints) reads and writes the same bytes.
+// `test::snapshot_fixture` pins this.
+fn encode_snapshot(
+    data: &BTreeMap<Vec<u8>, Vec<u8>>,
+) -> Result<Vec<u8>, bincode::error::EncodeError> {
+    bincode::serde::encode_to_vec(data, bincode::config::legacy())
+}
+
+fn decode_snapshot(
+    snapshot: &[u8],
+) -> Result<BTreeMap<Vec<u8>, Vec<u8>>, bincode::error::DecodeError> {
+    let (data, _) = bincode::serde::decode_from_slice(snapshot, bincode::config::legacy())?;
+    Ok(data)
+}
+
 pub struct SyncKv {
     data: Arc<Mutex<BTreeMap<Vec<u8>, Vec<u8>>>>,
     store: Option<Arc<Box<dyn Store>>>,
@@ -31,7 +47,7 @@ impl SyncKv {
         let data = if let Some(store) = &store {
             if let Some(snapshot) = store.get(&key).await.context("Failed to get from store.")? {
                 tracing::info!(size=?snapshot.len(), "Loaded snapshot");
-                bincode::deserialize(&snapshot).context("Failed to deserialize.")?
+                decode_snapshot(&snapshot).context("Failed to deserialize.")?
             } else {
                 BTreeMap::new()
             }
@@ -68,7 +84,7 @@ impl SyncKv {
         if let Some(store) = &self.store {
             let snapshot = {
                 let data = self.data.lock().unwrap();
-                bincode::serialize(&*data)?
+                encode_snapshot(&data)?
             };
 
             tracing::info!(size=?snapshot.len(), "Persisting snapshot");
@@ -257,6 +273,26 @@ mod test {
         fn count(&self) -> usize {
             self.data.load(Ordering::Relaxed)
         }
+    }
+
+    /// A snapshot written by bincode 1 (y-sweet <= 0.9.1).
+    #[test]
+    fn snapshot_fixture() {
+        let fixture =
+            "030000000000000000000000000000000300000000000000ffffff03000000000000000102030000\
+                       00000000000004000000000000006b657931060000000000000076616c756531";
+        let bytes: Vec<u8> = (0..fixture.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&fixture[i..i + 2], 16).unwrap())
+            .collect();
+
+        let mut expected = BTreeMap::new();
+        expected.insert(b"key1".to_vec(), b"value1".to_vec());
+        expected.insert(vec![], vec![0xff; 3]);
+        expected.insert(vec![1, 2, 3], vec![]);
+
+        assert_eq!(decode_snapshot(&bytes).unwrap(), expected);
+        assert_eq!(encode_snapshot(&expected).unwrap(), bytes);
     }
 
     #[tokio::test]

@@ -1,5 +1,4 @@
 use crate::api_types::Authorization;
-use bincode::Options;
 use data_encoding::Encoding;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -115,14 +114,23 @@ pub struct AuthenticatedRequest {
     pub token: Vec<u8>,
 }
 
-fn bincode_encode<T: Serialize>(value: &T) -> Result<Vec<u8>, bincode::Error> {
-    // This uses different defaults than the default bincode::serialize() function.
-    bincode::DefaultOptions::new().serialize(&value)
+// Tokens are signed over their bincode encoding, so these bytes must not change.
+// `config::standard()` (little-endian, varint) produces the same bytes as bincode 1's
+// `DefaultOptions`, which earlier versions used. `test_token_fixtures` pins this.
+fn bincode_encode<T: Serialize>(value: &T) -> Result<Vec<u8>, bincode::error::EncodeError> {
+    bincode::serde::encode_to_vec(value, bincode::config::standard())
 }
 
-fn bincode_decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, bincode::Error> {
-    // This uses different defaults than the default bincode::deserialize() function.
-    bincode::DefaultOptions::new().deserialize(bytes)
+fn bincode_decode<'a, T: Deserialize<'a>>(
+    bytes: &'a [u8],
+) -> Result<T, bincode::error::DecodeError> {
+    let (value, read) =
+        bincode::serde::borrow_decode_from_slice(bytes, bincode::config::standard())?;
+    // bincode 1's DefaultOptions rejected trailing bytes; keep doing so.
+    if read != bytes.len() {
+        return Err(bincode::error::DecodeError::Other("trailing bytes"));
+    }
+    Ok(value)
 }
 
 fn b64_encode(bytes: &[u8]) -> String {
@@ -566,6 +574,81 @@ mod tests {
             authenticator.verify_doc_token(&signed, "abc123", 0),
             Err(AuthError::InvalidSignature)
         ));
+    }
+
+    /// Tokens generated with bincode 1 (y-sweet <= 0.9.1). Existing tokens, including long-lived
+    /// server tokens in connection strings, must keep verifying, and newly signed tokens must
+    /// be byte-identical.
+    #[test]
+    fn test_token_fixtures() {
+        let authenticator = Authenticator::new("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwd").unwrap();
+
+        let server_token = "AAAgBDGaqDSgbygniIGCpy70OP0Dtp9AByb8HdgRvjKmFsk";
+        assert_eq!(authenticator.server_token(), server_token);
+        assert_eq!(authenticator.verify_server_token(server_token, 0), Ok(()));
+
+        let doc_tokens = [
+            (
+                "doc123",
+                Authorization::Full,
+                1_800_000_000_000,
+                "AQZkb2MxMjMBAf0AUFwYowEAACAZb_YNAIlPAU8MLZGNa8LYJ-BzLqE0Vma13I1GFgjjQA",
+            ),
+            (
+                "doc-456_abc",
+                Authorization::ReadOnly,
+                300,
+                "AQtkb2MtNDU2X2FiYwAB-ywBIB1mhhUKPQVA6HMleV90rOLVEXVQt6Ory2ETAFxRaHRv",
+            ),
+            (
+                "d",
+                Authorization::Full,
+                70_000,
+                "AQFkAQH8cBEBACBaa4lPlT3iTS-MNjkC2FGLMWR9TtjmTEXTbMq5hi3tsg",
+            ),
+            (
+                "d",
+                Authorization::ReadOnly,
+                u64::MAX,
+                "AQFkAAH9__________8gNQZ_E2--nmQfJtIB-gANK6NqpYP9W8H-APBvKreh2GY",
+            ),
+            (
+                "d",
+                Authorization::Full,
+                7,
+                "AQFkAQEHIJVFRGZAryGk5loeV_WmeoRDFOYj05c48J-XJj1wyLNL",
+            ),
+        ];
+        for (doc, authorization, expiration, token) in doc_tokens {
+            assert_eq!(
+                authenticator.gen_doc_token(
+                    doc,
+                    authorization,
+                    ExpirationTimeEpochMillis(expiration)
+                ),
+                token
+            );
+            assert!(authenticator.verify_doc_token(token, doc, 0) == Ok(authorization));
+        }
+
+        let with_key_id = Authenticator::new("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwd")
+            .unwrap()
+            .with_key_id("myKeyId".try_into().unwrap());
+        assert_eq!(
+            with_key_id.server_token(),
+            format!("myKeyId.{}", server_token)
+        );
+    }
+
+    #[test]
+    fn test_trailing_bytes_rejected() {
+        let authenticator = Authenticator::gen_key().unwrap();
+        let mut raw = b64_decode(&authenticator.server_token()).unwrap();
+        raw.push(0);
+        assert_eq!(
+            authenticator.verify_server_token(&b64_encode(&raw), 0),
+            Err(AuthError::InvalidToken)
+        );
     }
 
     #[test]
