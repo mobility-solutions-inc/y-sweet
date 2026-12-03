@@ -53,6 +53,7 @@
   },
   "devDependencies": {
     "@types/codemirror": "5.60.8",
+    "@types/is-hotkey": "^0.1.10",
     "@types/jest": "^30.0.0",
     "@types/node": "26.6.5",
     "@types/react": "^19.3.3",
