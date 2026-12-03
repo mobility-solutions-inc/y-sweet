@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use rand::Rng;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -7,8 +6,7 @@ use std::{
 
 fn random_dir() -> PathBuf {
     let base = std::env::temp_dir();
-    let mut rng = rand::thread_rng();
-    let random_string = rng.gen::<u64>().to_string();
+    let random_string = rand::random::<u64>().to_string();
     base.join(random_string)
 }
 
