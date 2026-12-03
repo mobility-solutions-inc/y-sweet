@@ -1,6 +1,5 @@
 use crate::api_types::Authorization;
 use data_encoding::Encoding;
-use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Display;
@@ -374,7 +373,7 @@ impl Authenticator {
     }
 
     pub fn gen_key() -> Result<Authenticator, AuthError> {
-        let key = rand::thread_rng().gen::<[u8; 30]>();
+        let key = rand::random::<[u8; 30]>();
         let key = b64_encode(&key);
 
         let authenticator = Authenticator::new(&key)?;
