@@ -96,6 +96,9 @@ jobs:
       id-token: write
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Download digests
         uses: actions/download-artifact@v8
         with:
@@ -134,6 +137,22 @@ jobs:
             $(printf '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@sha256:%s ' *)
 
       - name: Sign the published Docker image
+        id: classical-signature
         run: |
           digest=$(docker buildx imagetools inspect "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}" --format '{{json .Manifest}}' | jq -r .digest)
           cosign sign --yes "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${digest}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Sign the qualified image with ML-DSA
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PQ_ARTIFACT_SIGNING == 'true'
+        uses: ./.github/actions/artifact-signing
+        with:
+          operation: sign-image
+          name: ghcr.io/mobility-solutions-inc/y-sweet
+          digest: ${{ steps.classical-signature.outputs.digest }}
+      - name: Verify the exact image release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: ./.github/actions/artifact-signing
+        with:
+          operation: verify-image
+          name: ghcr.io/mobility-solutions-inc/y-sweet
+          digest: ${{ steps.classical-signature.outputs.digest }}
