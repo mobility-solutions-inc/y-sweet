@@ -13,7 +13,7 @@ host = next(
 )
 tree = subprocess.check_output(
     [
-        "cargo", "tree", "--locked", "-p", "y-sweet", "--target", host,
+        "cargo", "tree", "--color", "never", "--locked", "-p", "y-sweet", "--target", host,
         "--edges", "normal,build", "--prefix", "none", "--format", "{p}|{f}",
     ],
     cwd=CRATES,
