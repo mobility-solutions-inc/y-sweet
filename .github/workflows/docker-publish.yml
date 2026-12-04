@@ -21,12 +21,12 @@ env:
 jobs:
   # Each platform is built natively (no QEMU emulation) and pushed by digest;
   # the `merge` job then stitches the digests into one multi-arch manifest.
-  # Pull requests only build linux/amd64, and push nothing.
+  # Pull requests validate AWS-LC on both production architectures, and push nothing.
   build:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(github.event_name == 'pull_request' && '["linux/amd64"]' || '["linux/amd64","linux/arm64"]') }}
+        platform: ["linux/amd64", "linux/arm64"]
     runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     permissions:
       contents: read

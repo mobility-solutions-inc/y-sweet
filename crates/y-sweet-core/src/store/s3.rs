@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod tls;
+
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct S3Config {
     pub key: String,
@@ -54,6 +57,9 @@ impl S3Store {
 
         let bucket = Bucket::new(endpoint, path_style, config.bucket, config.region)
             .expect("Url has a valid scheme and host");
+        #[cfg(not(target_arch = "wasm32"))]
+        let client = tls::client();
+        #[cfg(target_arch = "wasm32")]
         let client = Client::new();
 
         S3Store {

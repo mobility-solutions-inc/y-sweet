@@ -27,4 +27,6 @@ jobs:
           workspaces: |
             crates
       - name: Run unit tests
-        run: cargo test --verbose
+        run: cargo test --locked --verbose
+      - name: Check native S3 TLS provider features
+        run: python3 ../tests/check-tls-features.py

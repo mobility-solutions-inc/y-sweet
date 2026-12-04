@@ -1,0 +1,66 @@
+{
+  "validated_at_utc": "2026-12-04T01:35:15.949585+00:00",
+  "source_commit": "7bb6a3879e64c120506fc1f0a3acfb9333af110b",
+  "base_commit": "485a50d5d1605e81c8c59b552a8a3042279e14a8",
+  "native_release_probe": {
+    "endpoint": "s3.dualstack.us-east-2.amazonaws.com",
+    "binary_sha256": "fc55525bf05a594cff01fc12bebf313f4fa0877b56b6d40080a183d73b331365",
+    "method": "HEAD",
+    "credentials": "dummy (no AWS credentials loaded)",
+    "trust": "production WebPKI roots; certificate and hostname verification enabled",
+    "tls_termination": false,
+    "client_supported_groups": [
+      "X25519MLKEM768",
+      "X25519",
+      "secp256r1",
+      "secp384r1"
+    ],
+    "client_key_shares": [
+      "X25519MLKEM768",
+      "X25519"
+    ],
+    "tls": "TLSv1.3",
+    "key_exchange": "X25519MLKEM768",
+    "client_tls_bytes_forwarded": 1964,
+    "server_tls_bytes_forwarded": 6306,
+    "http_status": 403,
+    "binary_exit_code": 1,
+    "completed_http": true
+  },
+  "dockerfile_amd64_binary_probe": {
+    "endpoint": "s3.dualstack.us-east-2.amazonaws.com",
+    "binary_sha256": "cad796d4e9e1321d00a0284b180d594a53a056c09b3eeed626ead33f8370fd4a",
+    "method": "HEAD",
+    "credentials": "dummy (no AWS credentials loaded)",
+    "trust": "production WebPKI roots; certificate and hostname verification enabled",
+    "tls_termination": false,
+    "client_supported_groups": [
+      "X25519MLKEM768",
+      "X25519",
+      "secp256r1",
+      "secp384r1"
+    ],
+    "client_key_shares": [
+      "X25519MLKEM768",
+      "X25519"
+    ],
+    "tls": "TLSv1.3",
+    "key_exchange": "X25519MLKEM768",
+    "client_tls_bytes_forwarded": 1988,
+    "server_tls_bytes_forwarded": 6286,
+    "http_status": 403,
+    "binary_exit_code": 1,
+    "completed_http": true
+  },
+  "checks": {
+    "workspace_tests": "35 unit tests and 1 doc test passed, including 5 native TLS protocol tests",
+    "features": "native rustls aws_lc_rs/prefer-post-quantum/std/tls12; reqwest no-provider; no active ring dependency",
+    "docker_build": "production Dockerfile built successfully on linux/amd64 with --locked; no extra system packages required",
+    "wasm_worker": "cargo check --locked --target wasm32-unknown-unknown passed",
+    "clippy": "--locked --all-features and --locked --all-targets each passed (existing warnings)",
+    "format": "cargo fmt --check --all passed",
+    "arm64": "native Docker PR CI configured; local arm64 build not claimed"
+  },
+  "preexisting_limit": "Combining clippy --all-features --all-targets fails with five E0053 errors in sync_kv.rs:235 (single-threaded test MemoryStore); reproduced on unchanged base main.",
+  "production_deployment": "not performed; production network path not qualified by these isolated probes"
+}
