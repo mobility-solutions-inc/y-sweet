@@ -1,0 +1,92 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:best-practices"],
+  "forkProcessing": "enabled",
+  "timezone": "America/New_York",
+  "schedule": ["before 7:00am"],
+  "updateNotScheduled": false,
+  "dependencyDashboardApproval": true,
+  "minimumReleaseAge": "3 days",
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "schedule": "at any time",
+    "dependencyDashboardApproval": true
+  },
+  "ignorePaths": [
+    "**/node_modules/**",
+    "js-pkg/create-y-sweet-app/src/frameworks/**"
+  ],
+  "packageRules": [
+    {
+      "description": "The releaser publishes these packages and moves every in-repo reference to them in lockstep.",
+      "matchPackageNames": [
+        "y-sweet",
+        "y-sweet-core",
+        "y-sweet-sdk",
+        "@y-sweet/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "deploy/docker-compose.yml deliberately runs the latest image this repo publishes.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/mobility-solutions-inc/**"],
+      "enabled": false
+    },
+    {
+      "description": "Docker tags can be republished faster than the cooldown, so digest updates must not wait for release age checks.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Lock file maintenance has no release timestamp, so minimumReleaseAge would leave its renovate/stability-days check pending forever.",
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Cargo resolves one version per semver-compatible range, so an exact dev-dependency pin would also pin that crate for the regular build. Keep Cargo ranges instead of config:best-practices' devDependency pinning.",
+      "matchManagers": ["cargo"],
+      "matchDepTypes": ["dev-dependencies"],
+      "rangeStrategy": "auto"
+    },
+    {
+      "description": "The direct getrandom entries only enable the wasm32 backend for the getrandom line that transitive crates use: 0.2 for ring and rand_core 0.6, 0.3 for nanoid 0.5, and 0.4 for rand 0.10. Moving an entry to a newer line would drop that feature, so only take updates within the line.",
+      "matchManagers": ["cargo"],
+      "matchDepNames": ["getrandom", "getrandom_04"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "Group non-major Rust crate updates across the crates, worker, and releaser workspaces.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Rust crates (non-major)"
+    },
+    {
+      "description": "Group non-major npm updates across all npm projects.",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm packages (non-major)"
+    },
+    {
+      "description": "Group non-major Python package updates in python/.",
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Python packages (non-major)"
+    },
+    {
+      "description": "Group GitHub Actions updates. Runtime versions passed to setup actions (node-version and the like) stay separate.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "A minor bump of a 0.x package (0.19 to 0.20) is breaking under Cargo and npm caret ranges, so it gets its own PR instead of joining a non-major group.",
+      "matchManagers": ["cargo", "npm", "pep621"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^0\\./",
+      "groupName": null
+    }
+  ]
+}
