@@ -1051,7 +1051,7 @@ mod test {
         let msg =
             y_sweet_core::sync::Message::Awareness(client_awareness.update().unwrap()).encode_v1();
         client
-            .send(tokio_tungstenite::tungstenite::Message::Binary(msg))
+            .send(tokio_tungstenite::tungstenite::Message::Binary(msg.into()))
             .await
             .unwrap();
 
