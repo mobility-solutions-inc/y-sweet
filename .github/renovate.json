@@ -64,6 +64,12 @@
       "allowedVersions": "<3"
     },
     {
+      "description": "y-monaco 0.1.6 imports monaco-editor/esm/vs/editor/editor.api.js, which the exports map added in monaco-editor 0.56 no longer allows. Stay on 0.55 until y-monaco supports the new layout.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["monaco-editor"],
+      "allowedVersions": "<0.56"
+    },
+    {
       "description": "Group non-major Rust crate updates across the crates, worker, and releaser workspaces.",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
