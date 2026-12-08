@@ -1,17 +1,18 @@
 use crate::api_types::Authorization;
+use crate::doc_subscription::UpdateSubscription;
 use crate::sync::{
-    self, awareness::Awareness, DefaultProtocol, Message, Protocol, SyncMessage, MSG_SYNC,
-    MSG_SYNC_UPDATE,
+    self,
+    awareness::{Awareness, AwarenessSubscription, ClientID},
+    DefaultProtocol, Message, Protocol, SyncMessage, MSG_SYNC, MSG_SYNC_UPDATE,
 };
 use std::sync::{Arc, OnceLock, RwLock};
 use yrs::{
-    block::ClientID,
     encoding::write::Write,
     updates::{
         decoder::Decode,
         encoder::{Encode, Encoder, EncoderV1},
     },
-    ReadTxn, Subscription, Transact, Update,
+    ReadTxn, Transact, Update,
 };
 
 // TODO: this is an implementation detail and should not be exposed.
@@ -27,10 +28,9 @@ const SYNC_STATUS_MESSAGE: u8 = 102;
 
 pub struct DocConnection {
     awareness: Arc<RwLock<Awareness>>,
-    #[allow(unused)] // acts as RAII guard
-    doc_subscription: Subscription,
-    #[allow(unused)] // acts as RAII guard
-    awareness_subscription: Subscription,
+    /// Both subscriptions are removed in `Drop`, while holding the awareness write lock.
+    doc_subscription: Option<UpdateSubscription>,
+    awareness_subscription: AwarenessSubscription,
     authorization: Authorization,
     callback: Callback,
     closed: Arc<OnceLock<()>>,
@@ -97,7 +97,7 @@ impl DocConnection {
                 let doc = awareness.doc();
                 let callback = callback.clone();
                 let closed = closed.clone();
-                doc.observe_update_v1(move |_, event| {
+                UpdateSubscription::observe_update_v1(doc, move |_, event| {
                     if closed.get().is_some() {
                         return;
                     }
@@ -139,7 +139,7 @@ impl DocConnection {
 
         Self {
             awareness,
-            doc_subscription,
+            doc_subscription: Some(doc_subscription),
             awareness_subscription,
             authorization,
             callback,
@@ -230,9 +230,15 @@ impl Drop for DocConnection {
     fn drop(&mut self) {
         self.closed.set(()).unwrap();
 
+        let mut awareness = self.awareness.write().unwrap();
+
+        // Every doc transaction happens under the awareness lock, so none is active here and
+        // the doc observer can be removed.
+        self.doc_subscription.take();
+        awareness.unobserve_update(self.awareness_subscription);
+
         // If this client had an awareness state, remove it.
         if let Some(client_id) = self.client_id.get() {
-            let mut awareness = self.awareness.write().unwrap();
             awareness.remove_state(*client_id);
         }
     }

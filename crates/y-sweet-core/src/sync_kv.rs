@@ -1,3 +1,4 @@
+use crate::kvstore::{DocOps, KVEntry, KVStore};
 use crate::store::Store;
 use anyhow::{Context, Result};
 use std::{
@@ -9,7 +10,6 @@ use std::{
         Arc, Mutex,
     },
 };
-use yrs_kvstore::{DocOps, KVEntry};
 
 // Snapshots in the store were written by bincode 1's `bincode::serialize`. bincode 2's
 // `config::legacy()` (little-endian, fixed-width ints) reads and writes the same bytes.
@@ -165,7 +165,7 @@ impl Iterator for SyncKvCursor {
     }
 }
 
-impl<'a> yrs_kvstore::KVStore<'a> for SyncKv {
+impl<'a> KVStore<'a> for SyncKv {
     type Error = std::convert::Infallible;
     type Cursor = SyncKvCursor;
     type Entry = SyncKvEntry;
@@ -218,7 +218,7 @@ impl<'a> yrs_kvstore::KVStore<'a> for SyncKv {
 }
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use super::*;
     use crate::store::Result;
     use async_trait::async_trait;
@@ -227,8 +227,8 @@ mod test {
     use tokio;
 
     #[derive(Default, Clone)]
-    struct MemoryStore {
-        data: Arc<DashMap<String, Vec<u8>>>,
+    pub(crate) struct MemoryStore {
+        pub(crate) data: Arc<DashMap<String, Vec<u8>>>,
     }
 
     #[cfg_attr(not(feature = "single-threaded"), async_trait)]

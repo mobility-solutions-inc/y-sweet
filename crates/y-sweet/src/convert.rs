@@ -1,7 +1,6 @@
 use anyhow::Result;
 use std::sync::Arc;
-use y_sweet_core::{doc_connection::DOC_NAME, store::Store, sync_kv::SyncKv};
-use yrs_kvstore::DocOps;
+use y_sweet_core::{doc_connection::DOC_NAME, kvstore::DocOps, store::Store, sync_kv::SyncKv};
 
 /// Convert a Yjs document (encoded as a v1 update) to a .ysweet store.
 pub async fn convert(store: Box<dyn Store>, doc_as_update: &[u8], doc_id: &str) -> Result<()> {
