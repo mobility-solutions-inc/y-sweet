@@ -37,7 +37,7 @@
     "@types/react": "19.3.3",
     "prettier": "3.10.2",
     "tsup": "9.0.0",
-    "typescript": "5.9.3"
+    "typescript": "6.0.3"
   },
   "bugs": {
     "url": "https://github.com/drifting-in-space/y-sweet/issues"

@@ -26,10 +26,12 @@ export class HttpClient {
       headers.set('Authorization', `Bearer ${this.token}`)
     }
 
-    let rawBody: string | Uint8Array
+    let rawBody: string | Uint8Array<ArrayBuffer>
     if (body instanceof Uint8Array) {
       headers.set('Content-Type', 'application/octet-stream')
-      rawBody = body
+      // fetch() only accepts ArrayBuffer-backed views. Yjs updates always are, but Yjs types
+      // them as Uint8Array<ArrayBufferLike>.
+      rawBody = body as Uint8Array<ArrayBuffer>
     } else if (body) {
       headers.set('Content-Type', 'application/json')
       rawBody = JSON.stringify(body)

@@ -38,7 +38,7 @@
     "lib0": "0.2.120",
     "prettier": "3.10.2",
     "tsup": "9.0.0",
-    "typescript": "5.9.3"
+    "typescript": "6.0.3"
   },
   "bugs": {
     "url": "https://github.com/drifting-in-space/y-sweet/issues"

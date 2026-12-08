@@ -101,7 +101,7 @@ test('Attempting to update a document with read-only authorization should fail',
   doc1.getMap('test').set('foo', 'bar')
   let result = await fetch(updateUrl, {
     method: 'POST',
-    body: Y.encodeStateAsUpdate(doc1),
+    body: Y.encodeStateAsUpdate(doc1) as Uint8Array<ArrayBuffer>,
     headers: {
       'Content-Type': 'application/octet-stream',
       'X-Verified-User-Data': JSON.stringify({ authorization: 'full' }),
@@ -114,7 +114,7 @@ test('Attempting to update a document with read-only authorization should fail',
   doc2.getMap('test').set('foo', 'qux')
   result = await fetch(updateUrl, {
     method: 'POST',
-    body: Y.encodeStateAsUpdate(doc2),
+    body: Y.encodeStateAsUpdate(doc2) as Uint8Array<ArrayBuffer>,
     headers: {
       'Content-Type': 'application/octet-stream',
       'X-Verified-User-Data': JSON.stringify({ authorization: 'read-only' }),
@@ -125,7 +125,7 @@ test('Attempting to update a document with read-only authorization should fail',
   // A request with invalid user-data should fail
   result = await fetch(updateUrl, {
     method: 'POST',
-    body: Y.encodeStateAsUpdate(doc2),
+    body: Y.encodeStateAsUpdate(doc2) as Uint8Array<ArrayBuffer>,
     headers: {
       'Content-Type': 'application/octet-stream',
       'X-Verified-User-Data': JSON.stringify({ foo: 'bar' }),
@@ -136,7 +136,7 @@ test('Attempting to update a document with read-only authorization should fail',
   // A request without the verified user data header should fail
   result = await fetch(updateUrl, {
     method: 'POST',
-    body: Y.encodeStateAsUpdate(doc2),
+    body: Y.encodeStateAsUpdate(doc2) as Uint8Array<ArrayBuffer>,
     headers: {
       'Content-Type': 'application/octet-stream',
     },
