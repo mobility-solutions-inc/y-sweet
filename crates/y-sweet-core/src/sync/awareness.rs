@@ -1,19 +1,28 @@
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Formatter;
-use std::sync::Arc;
 use thiserror::Error;
-use yrs::block::ClientID;
 use yrs::updates::decoder::{Decode, Decoder};
 use yrs::updates::encoder::{Encode, Encoder};
-use yrs::{Doc, Observer, Subscription};
+use yrs::Doc;
 
 const NULL_STR: &str = "null";
 
+/// Awareness client identifier, as sent by y-protocols clients (a varint, 53 bits in practice).
+///
+/// yrs 0.19 defined `ClientID` as this alias. Newer yrs versions wrap document client IDs in a
+/// 53-bit newtype; awareness keeps the raw wire value so that updates round-trip unchanged.
+pub type ClientID = u64;
+
 #[cfg(not(feature = "sync"))]
-type AwarenessObserver = Observer<Arc<dyn Fn(&Awareness, &Event) + 'static>>;
+type AwarenessCallback = Box<dyn Fn(&Awareness, &Event) + 'static>;
 #[cfg(feature = "sync")]
-type AwarenessObserver = Observer<Arc<dyn Fn(&Awareness, &Event) + Send + Sync + 'static>>;
+type AwarenessCallback = Box<dyn Fn(&Awareness, &Event) + Send + Sync + 'static>;
+
+/// Identifies a callback registered with [Awareness::on_update], so that it can be removed with
+/// [Awareness::unobserve_update].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AwarenessSubscription(u64);
 
 /// The Awareness class implements a simple shared state protocol that can be used for non-persistent
 /// data like awareness information (cursor, username, status, ..). Each client can update its own
@@ -31,7 +40,8 @@ pub struct Awareness {
     pub doc: Doc,
     states: HashMap<ClientID, String>,
     meta: HashMap<ClientID, MetaClientState>,
-    on_update: Option<AwarenessObserver>,
+    on_update: BTreeMap<AwarenessSubscription, AwarenessCallback>,
+    next_subscription: u64,
 }
 
 impl Awareness {
@@ -41,30 +51,50 @@ impl Awareness {
     pub fn new(doc: Doc) -> Self {
         Awareness {
             doc,
-            on_update: None,
+            on_update: BTreeMap::new(),
+            next_subscription: 0,
             states: HashMap::new(),
             meta: HashMap::new(),
         }
     }
 
-    /// Returns a channel receiver for an incoming awareness events. This channel can be cloned.
+    /// Registers a callback for awareness changes. It stays registered until it is removed with
+    /// [Awareness::unobserve_update].
     #[cfg(feature = "sync")]
-    pub fn on_update<F>(&mut self, f: F) -> Subscription
+    pub fn on_update<F>(&mut self, f: F) -> AwarenessSubscription
     where
         F: Fn(&Awareness, &Event) + Send + Sync + 'static,
     {
-        let eh = self.on_update.get_or_insert_with(Observer::default);
-        eh.subscribe(Arc::new(f))
+        self.subscribe(Box::new(f))
     }
 
-    /// Returns a channel receiver for an incoming awareness events. This channel can be cloned.
+    /// Registers a callback for awareness changes. It stays registered until it is removed with
+    /// [Awareness::unobserve_update].
     #[cfg(not(feature = "sync"))]
-    pub fn on_update<F>(&mut self, f: F) -> Subscription
+    pub fn on_update<F>(&mut self, f: F) -> AwarenessSubscription
     where
         F: Fn(&Awareness, &Event) + 'static,
     {
-        let eh = self.on_update.get_or_insert_with(Observer::default);
-        eh.subscribe(Arc::new(f))
+        self.subscribe(Box::new(f))
+    }
+
+    fn subscribe(&mut self, f: AwarenessCallback) -> AwarenessSubscription {
+        let subscription = AwarenessSubscription(self.next_subscription);
+        self.next_subscription += 1;
+        self.on_update.insert(subscription, f);
+        subscription
+    }
+
+    /// Removes a callback registered with [Awareness::on_update]. Returns `false` if it was
+    /// already removed.
+    pub fn unobserve_update(&mut self, subscription: AwarenessSubscription) -> bool {
+        self.on_update.remove(&subscription).is_some()
+    }
+
+    fn emit(&self, e: &Event) {
+        for cb in self.on_update.values() {
+            cb(self, e);
+        }
     }
 
     /// Returns a read-only reference to an underlying [Doc].
@@ -79,7 +109,7 @@ impl Awareness {
 
     /// Returns a globally unique client ID of an underlying [Doc].
     pub fn client_id(&self) -> ClientID {
-        self.doc.client_id()
+        self.doc.client_id().get()
     }
 
     /// Returns a state map of all of the clients tracked by current [Awareness] instance. Those
@@ -91,7 +121,7 @@ impl Awareness {
 
     /// Returns a JSON string state representation of a current [Awareness] instance.
     pub fn local_state(&self) -> Option<&str> {
-        Some(self.states.get(&self.doc.client_id())?.as_str())
+        Some(self.states.get(&self.client_id())?.as_str())
     }
 
     /// Sets a current [Awareness] instance state to a corresponding JSON string. This state will
@@ -99,27 +129,17 @@ impl Awareness {
     /// to be emitted if current instance was created using Awareness::with_observer method.
     ///
     pub fn set_local_state<S: Into<String>>(&mut self, json: S) {
-        let client_id = self.doc.client_id();
+        let client_id = self.client_id();
         self.update_meta(client_id);
         let new: String = json.into();
         match self.states.entry(client_id) {
             Entry::Occupied(mut e) => {
                 e.insert(new);
-                if let Some(eh) = self.on_update.as_ref() {
-                    let e = Event::new(vec![], vec![client_id], vec![]);
-                    eh.trigger(|cb| {
-                        cb(self, &e);
-                    });
-                }
+                self.emit(&Event::new(vec![], vec![client_id], vec![]));
             }
             Entry::Vacant(e) => {
                 e.insert(new);
-                if let Some(eh) = self.on_update.as_ref() {
-                    let e = Event::new(vec![client_id], vec![], vec![]);
-                    eh.trigger(|cb| {
-                        cb(self, &e);
-                    });
-                }
+                self.emit(&Event::new(vec![client_id], vec![], vec![]));
             }
         }
     }
@@ -128,20 +148,15 @@ impl Awareness {
     pub fn remove_state(&mut self, client_id: ClientID) {
         let prev_state = self.states.remove(&client_id);
         self.update_meta(client_id);
-        if let Some(eh) = self.on_update.as_ref() {
-            if prev_state.is_some() {
-                let e = Event::new(Vec::default(), Vec::default(), vec![client_id]);
-                eh.trigger(|cb| {
-                    cb(self, &e);
-                });
-            }
+        if prev_state.is_some() {
+            self.emit(&Event::new(Vec::default(), Vec::default(), vec![client_id]));
         }
     }
 
     /// Clears out a state of a current client (see: [Awareness::client_id]),
     /// effectively marking it as disconnected.
     pub fn clean_local_state(&mut self) {
-        let client_id = self.doc.client_id();
+        let client_id = self.client_id();
         self.remove_state(client_id);
     }
 
@@ -192,6 +207,7 @@ impl Awareness {
     /// Applies an update (incoming from remote channel or generated using [Awareness::update] /
     /// [Awareness::update_with_clients] methods) and modifies a state of a current instance.
     pub fn apply_update(&mut self, update: AwarenessUpdate) -> Result<(), Error> {
+        let local_client_id = self.client_id();
         let mut added = Vec::new();
         let mut updated = Vec::new();
         let mut removed = Vec::new();
@@ -208,29 +224,28 @@ impl Awareness {
                     if is_new || is_removed {
                         if is_null {
                             // never let a remote client remove this local state
-                            if client_id == self.doc.client_id()
-                                && self.states.contains_key(&client_id)
+                            if client_id == local_client_id && self.states.contains_key(&client_id)
                             {
                                 // remote client removed the local state. Do not remote state. Broadcast a message indicating
                                 // that this client still exists by increasing the clock
                                 clock += 1;
                             } else {
                                 self.states.remove(&client_id);
-                                if self.on_update.is_some() {
+                                if !self.on_update.is_empty() {
                                     removed.push(client_id);
                                 }
                             }
                         } else {
                             match self.states.entry(client_id) {
                                 Entry::Occupied(mut e) => {
-                                    if self.on_update.is_some() {
+                                    if !self.on_update.is_empty() {
                                         updated.push(client_id);
                                     }
                                     e.insert(entry.json);
                                 }
                                 Entry::Vacant(e) => {
                                     e.insert(entry.json);
-                                    if self.on_update.is_some() {
+                                    if !self.on_update.is_empty() {
                                         updated.push(client_id);
                                     }
                                 }
@@ -245,7 +260,7 @@ impl Awareness {
                 Entry::Vacant(e) => {
                     e.insert(MetaClientState::new(clock));
                     self.states.insert(client_id, entry.json);
-                    if self.on_update.is_some() {
+                    if !self.on_update.is_empty() {
                         added.push(client_id);
                     }
                     true
@@ -253,13 +268,8 @@ impl Awareness {
             };
         }
 
-        if let Some(eh) = self.on_update.as_ref() {
-            if !added.is_empty() || !updated.is_empty() || !removed.is_empty() {
-                let e = Event::new(added, updated, removed);
-                eh.trigger(|cb| {
-                    cb(self, &e);
-                });
-            }
+        if !added.is_empty() || !updated.is_empty() || !removed.is_empty() {
+            self.emit(&Event::new(added, updated, removed));
         }
 
         Ok(())

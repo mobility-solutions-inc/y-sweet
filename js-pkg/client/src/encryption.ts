@@ -32,7 +32,13 @@ export function generateEncryptionKey(): Promise<CryptoKey> {
 
 export async function encryptData(data: Uint8Array, key: CryptoKey): Promise<Uint8Array> {
   const iv = crypto.getRandomValues(new Uint8Array(NONCE_LENGTH))
-  const encrypted = await crypto.subtle.encrypt({ name: ALGORITHM.name, iv }, key, data)
+  // Web Crypto only accepts ArrayBuffer-backed views. Yjs updates always are, but Yjs types
+  // them as Uint8Array<ArrayBufferLike>.
+  const encrypted = await crypto.subtle.encrypt(
+    { name: ALGORITHM.name, iv },
+    key,
+    data as Uint8Array<ArrayBuffer>,
+  )
 
   const result = new Uint8Array(iv.length + encrypted.byteLength)
   result.set(iv)

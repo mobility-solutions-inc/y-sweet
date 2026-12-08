@@ -289,7 +289,7 @@ describe.each(CONFIGURATIONS)(
         const url = `${readOnlyClientToken.baseUrl}/update`
         const result = await fetch(url, {
           method: 'POST',
-          body: Y.encodeStateAsUpdate(doc2),
+          body: Y.encodeStateAsUpdate(doc2) as Uint8Array<ArrayBuffer>,
           headers,
         })
         expect(result.ok).toBe(false)

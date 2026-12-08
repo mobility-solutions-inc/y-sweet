@@ -4,12 +4,7 @@ use std::{fmt::Display, path::PathBuf};
 
 pub fn wrapped_select<T: Clone>(items: Vec<(T, String)>) -> T {
     let selection = Select::new()
-        .items(
-            &items
-                .iter()
-                .map(|(_, name)| name.to_string())
-                .collect::<Vec<String>>(),
-        )
+        .items(items.iter().map(|(_, name)| name))
         .interact()
         .unwrap();
 

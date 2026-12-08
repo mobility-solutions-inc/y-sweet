@@ -42,8 +42,8 @@ result = {
         {"ring", "fips"},
     ),
     "reqwest": require(
-        "reqwest", {"rustls-tls-webpki-roots-no-provider"},
-        {"__rustls-ring", "default-tls", "native-tls"},
+        "reqwest", {"rustls-no-provider"},
+        {"__rustls-aws-lc-rs", "rustls", "default-tls", "native-tls"},
     ),
 }
 assert "aws-lc-rs" in packages and "aws-lc-sys" in packages

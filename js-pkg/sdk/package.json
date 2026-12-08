@@ -34,9 +34,9 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "prettier": "^3.10.1",
-    "tsup": "^8.5.1",
-    "typescript": "^5.1.6"
+    "prettier": "3.10.2",
+    "tsup": "9.0.0",
+    "typescript": "6.0.3"
   },
   "bugs": {
     "url": "https://github.com/drifting-in-space/y-sweet/issues"

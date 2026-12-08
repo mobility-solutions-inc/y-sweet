@@ -15,8 +15,9 @@ fn config(roots: RootCertStore) -> ClientConfig {
 
 fn builder(roots: RootCertStore) -> ClientBuilder {
     // A preconfigured rustls client retains normal certificate/hostname checks.
-    // reqwest's no-provider feature otherwise requires a process-wide provider.
-    Client::builder().use_preconfigured_tls(config(roots))
+    // reqwest's no-provider feature otherwise requires a process-wide provider,
+    // and would verify against the platform's roots instead of the WebPKI ones.
+    Client::builder().tls_backend_preconfigured(config(roots))
 }
 
 pub(super) fn client() -> Client {

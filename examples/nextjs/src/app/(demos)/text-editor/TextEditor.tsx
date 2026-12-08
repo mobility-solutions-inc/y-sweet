@@ -22,7 +22,7 @@ export function TextEditor() {
       // if imported on the server. Nextjs renders components on both the server and
       // the client, so we import them lazily here when they are used on the client.
       const Quill = require('quill').default
-      const QuillCursors = require('quill-cursors')
+      const QuillCursors = require('quill-cursors').default
 
       Quill.register('modules/cursors', QuillCursors)
       const quill = new Quill(editorRef.current, {

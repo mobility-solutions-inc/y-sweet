@@ -1,11 +1,12 @@
 use crate::{
     config::Configuration, server_context::ServerContext, threadless::Threadless, DocIdPair,
 };
-use futures::StreamExt;
+use futures::{lock::Mutex, StreamExt};
 use js_sys::Uint8Array;
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 use worker::{
-    durable_object, Env, Request, Response, Result, RouteContext, Router, State, WebSocketPair,
+    durable_object, DurableObject, Env, Request, Response, Result, RouteContext, Router, State,
+    WebSocketPair,
 };
 #[allow(unused)]
 use worker_sys::console_log;
@@ -16,14 +17,17 @@ use y_sweet_core::{
 #[durable_object]
 pub struct YServe {
     env: Env,
-    lazy_doc: Option<DocIdPair>,
+    /// workers-rs hands the object out by shared reference, and requests interleave at await
+    /// points, so the lock also keeps concurrent first requests from loading the doc twice.
+    lazy_doc: Mutex<Option<DocIdPair>>,
     state: State,
 }
 
 impl YServe {
     /// We need to lazily create the doc because the constructor is non-async.
-    pub async fn get_doc(&mut self, req: &Request, doc_id: &str) -> Result<&mut DocWithSyncKv> {
-        if self.lazy_doc.is_none() {
+    pub async fn get_doc(&self, req: &Request, doc_id: &str) -> Result<Rc<DocWithSyncKv>> {
+        let mut lazy_doc = self.lazy_doc.lock().await;
+        if lazy_doc.is_none() {
             console_log!("Initializing lazy_doc.");
 
             let mut context = ServerContext::from_request(req, &self.env)
@@ -59,39 +63,33 @@ impl YServe {
 
             let len = doc.sync_kv().len();
             console_log!("Persisting doc. Len = {}.", len);
-            self.lazy_doc = Some(DocIdPair {
-                doc,
+            let DocIdPair { doc, .. } = lazy_doc.insert(DocIdPair {
+                doc: Rc::new(doc),
                 id: doc_id.to_owned(),
             });
-            self.lazy_doc
-                .as_mut()
-                .ok_or("Couldn't get mutable reference to lazy_doc.")?
-                .doc
-                .sync_kv()
+            doc.sync_kv()
                 .persist()
                 .await
                 .map_err(|_| "Couldn't persist doc.")?;
         }
 
-        Ok(&mut self
-            .lazy_doc
-            .as_mut()
-            .ok_or("Couldn't get doc as mutable.")?
-            .doc)
+        lazy_doc
+            .as_ref()
+            .map(|pair| pair.doc.clone())
+            .ok_or_else(|| "Couldn't get lazy doc.".into())
     }
 }
 
-#[durable_object]
 impl DurableObject for YServe {
     fn new(state: State, env: Env) -> Self {
         Self {
             env,
             state,
-            lazy_doc: None,
+            lazy_doc: Mutex::new(None),
         }
     }
 
-    async fn fetch(&mut self, req: Request) -> Result<Response> {
+    async fn fetch(&self, req: Request) -> Result<Response> {
         let env: Env = self.env.clone();
         let req = ServerContext::reconstruct_request(&req)?;
 
@@ -104,9 +102,10 @@ impl DurableObject for YServe {
             .await
     }
 
-    async fn alarm(&mut self) -> Result<Response> {
+    async fn alarm(&self) -> Result<Response> {
         console_log!("Alarm!");
-        let DocIdPair { id, doc } = self.lazy_doc.as_ref().ok_or("Couldn't get lazy doc.")?;
+        let lazy_doc = self.lazy_doc.lock().await.clone();
+        let DocIdPair { id, doc } = lazy_doc.ok_or("Couldn't get lazy doc.")?;
         doc.sync_kv()
             .persist()
             .await
@@ -117,7 +116,7 @@ impl DurableObject for YServe {
     }
 }
 
-async fn as_update(req: Request, ctx: RouteContext<&mut YServe>) -> Result<Response> {
+async fn as_update(req: Request, ctx: RouteContext<&YServe>) -> Result<Response> {
     let doc_id = ctx
         .param("doc_id")
         .ok_or("Couldn't parse doc_id")?
@@ -131,7 +130,7 @@ async fn as_update(req: Request, ctx: RouteContext<&mut YServe>) -> Result<Respo
     Response::from_bytes(update)
 }
 
-async fn update_doc(mut req: Request, ctx: RouteContext<&mut YServe>) -> Result<Response> {
+async fn update_doc(mut req: Request, ctx: RouteContext<&YServe>) -> Result<Response> {
     let doc_id = ctx
         .param("doc_id")
         .ok_or("Couldn't parse doc_id")?
@@ -147,7 +146,7 @@ async fn update_doc(mut req: Request, ctx: RouteContext<&mut YServe>) -> Result<
     Response::ok("ok")
 }
 
-async fn handle_doc_create(req: Request, ctx: RouteContext<&mut YServe>) -> Result<Response> {
+async fn handle_doc_create(req: Request, ctx: RouteContext<&YServe>) -> Result<Response> {
     let doc_id = ctx
         .param("doc_id")
         .ok_or("Couldn't parse doc_id")?
@@ -160,7 +159,7 @@ async fn handle_doc_create(req: Request, ctx: RouteContext<&mut YServe>) -> Resu
     Response::ok("ok")
 }
 
-async fn websocket_connect(req: Request, ctx: RouteContext<&mut YServe>) -> Result<Response> {
+async fn websocket_connect(req: Request, ctx: RouteContext<&YServe>) -> Result<Response> {
     let WebSocketPair { client, server } = WebSocketPair::new()?;
     server.accept()?;
 

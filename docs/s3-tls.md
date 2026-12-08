@@ -14,26 +14,28 @@ not claim PQ TLS for workers or browsers.
 
 ## Dependency behavior checked
 
-The locked native versions are reqwest 0.12.28, rustls 0.23.46 and aws-lc-rs
-1.19.0. Reqwest's `rustls-tls-webpki-roots` feature enables ring. Its
-`rustls-tls-webpki-roots-no-provider` feature avoids that, but reqwest 0.12.28
-otherwise requires a process-wide provider. Merely adding a rustls dependency
-with AWS-LC features is insufficient. The S3 client therefore passes a
+The locked native versions are reqwest 0.13.5, rustls 0.23.48 and aws-lc-rs
+1.19.0. Reqwest's `rustls` feature enables its own AWS-LC provider and verifies
+against the platform's roots through rustls-platform-verifier. Its
+`rustls-no-provider` feature avoids both, but reqwest then requires a
+process-wide provider. Merely adding a rustls dependency with AWS-LC features is
+insufficient. The S3 client therefore passes a
 `ClientConfig::builder_with_provider(aws_lc_rs::default_provider())` configuration
-to reqwest's `use_preconfigured_tls`.
+with the WebPKI roots to reqwest's `tls_backend_preconfigured`. Reqwest 0.13
+still links rustls-platform-verifier with `rustls-no-provider`, but a
+preconfigured client never uses it.
 
 Primary references checked for this implementation:
 
-- [Reqwest 0.12.28 feature definitions](https://docs.rs/crate/reqwest/0.12.28/source/Cargo.toml.orig)
-- [Reqwest 0.12.28 provider selection and preconfigured TLS](https://github.com/seanmonstar/reqwest/blob/v0.12.28/src/async_impl/client.rs)
-- [Rustls 0.23.46 features](https://docs.rs/rustls/0.23.46/rustls/#crate-features)
-- [Rustls 0.23.46 AWS-LC group ordering](https://github.com/rustls/rustls/blob/v/0.23.46/rustls/src/crypto/aws_lc_rs/mod.rs)
+- [Reqwest 0.13.5 feature definitions](https://docs.rs/crate/reqwest/0.13.5/source/Cargo.toml.orig)
+- [Reqwest 0.13.5 provider selection and preconfigured TLS](https://github.com/seanmonstar/reqwest/blob/v0.13.5/src/async_impl/client.rs)
+- [Rustls 0.23.48 features](https://docs.rs/rustls/0.23.48/rustls/#crate-features)
+- [Rustls 0.23.48 AWS-LC group ordering](https://github.com/rustls/rustls/blob/v/0.23.48/rustls/src/crypto/aws_lc_rs/mod.rs)
 - [AWS S3 hybrid PQ TLS guidance](https://docs.aws.amazon.com/AmazonS3/latest/userguide/pqtls-how-to.html)
 
-Both Cargo lockfiles are refreshed without upgrading existing packages. Lockfiles
-can retain optional or other-target packages such as ring; the **resolved native
-binary graph** determines whether they are enabled. Native-only dependencies
-keep AWS-LC out of the wasm target's active graph.
+Lockfiles can retain optional or other-target packages such as ring; the
+**resolved native binary graph** determines whether they are enabled.
+Native-only dependencies keep AWS-LC out of the wasm target's active graph.
 
 ## Reproduce validation
 

@@ -288,7 +288,7 @@ export class YSweetProvider {
     }, MAX_TIMEOUT_WITHOUT_RECEIVING_HEARTBEAT)
   }
 
-  private send(message: Uint8Array) {
+  private send(message: Uint8Array<ArrayBuffer>) {
     if (this.websocket?.readyState === this.WebSocketPolyfill.OPEN) {
       this.websocket.send(message)
     }

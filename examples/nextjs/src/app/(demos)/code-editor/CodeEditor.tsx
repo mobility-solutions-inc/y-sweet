@@ -1,61 +1,59 @@
 'use client'
 
 import { useAwareness, useText } from '@y-sweet/react'
-import { useCallback, useRef } from 'react'
-import type { CodemirrorBinding } from 'y-codemirror'
-import type { EditorFromTextArea } from 'codemirror'
+import { useEffect, useRef } from 'react'
+import * as Y from 'yjs'
+import { basicSetup, EditorView } from 'codemirror'
+import { keymap } from '@codemirror/view'
+import { javascript } from '@codemirror/lang-javascript'
+import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import Header from '@/components/Header'
 
-import 'codemirror/lib/codemirror.css'
-if (typeof navigator !== 'undefined') {
-  // This accesses the global navigator, which is not available in SSR,
-  // so we guard the import.
-  require('codemirror/mode/javascript/javascript')
-}
-import './caret.css'
+// Size the editor and give it a background like CodeMirror 5's default theme did.
+const editorTheme = EditorView.theme({
+  '&': { height: '300px', backgroundColor: 'white' },
+  '.cm-scroller': { overflow: 'auto' },
+})
 
 export function CodeEditor() {
   const yText = useText('text', { observe: 'none' })
   const awareness = useAwareness()
-  const editorRef = useRef<EditorFromTextArea | null>(null)
-  const bindingRef = useRef<CodemirrorBinding | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
 
-  const codeMirrorRef = useCallback(
-    (ref: HTMLTextAreaElement | null) => {
-      if (ref == null) {
-        if (editorRef.current != null) {
-          editorRef.current.toTextArea()
-          editorRef.current = null
-        }
+  useEffect(() => {
+    const parent = containerRef.current
+    if (parent == null) return
 
-        if (bindingRef.current != null) {
-          bindingRef.current.destroy()
-          bindingRef.current = null
-        }
-
-        return
-      }
-
-      if (bindingRef.current !== null) {
-        bindingRef.current.awareness = awareness
-        return
-      }
-
-      // These libraries are designed to work in the browser, and will cause warnings
-      // if imported on the server. Nextjs renders components on both the server and
-      // the client, so we import them lazily here when they are used on the client.
-      const CodeMirror = require('codemirror')
-      const CodemirrorBinding = require('y-codemirror').CodemirrorBinding
-
-      editorRef.current = CodeMirror.fromTextArea(ref, {
-        lineNumbers: true,
-        mode: 'javascript',
+    // Remote cursors are labeled from the awareness `user` field. Default it the way the
+    // CodeMirror 5 binding did.
+    if (awareness.getLocalState()?.user == null) {
+      awareness.setLocalStateField('user', {
+        name: `User: ${awareness.clientID}`,
+        color: '#ffa500',
+        colorLight: '#ffa50070',
       })
+    }
 
-      bindingRef.current = new CodemirrorBinding(yText!, editorRef.current, awareness)
-    },
-    [awareness, yText],
-  )
+    // Undo and redo only the local user's changes, not edits made by collaborators.
+    const undoManager = new Y.UndoManager(yText)
+
+    const view = new EditorView({
+      parent,
+      doc: yText.toString(),
+      extensions: [
+        keymap.of(yUndoManagerKeymap),
+        basicSetup,
+        javascript(),
+        editorTheme,
+        yCollab(yText, awareness, { undoManager }),
+      ],
+    })
+
+    return () => {
+      view.destroy()
+      undoManager.destroy()
+    }
+  }, [awareness, yText])
 
   return (
     <div className="p-4 lg:p-8 space-y-4">
@@ -63,9 +61,7 @@ export function CodeEditor() {
         title="CodeMirror Editor"
         githubLink="https://github.com/jamsocket/y-sweet/blob/main/examples/nextjs/src/app/(demos)/code-editor"
       />
-      <div>
-        <textarea ref={codeMirrorRef} />
-      </div>
+      <div ref={containerRef} />
     </div>
   )
 }

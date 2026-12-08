@@ -51,11 +51,23 @@
       "rangeStrategy": "auto"
     },
     {
-      "description": "The direct getrandom entries only enable the wasm32 backend for the getrandom line that transitive crates use: 0.2 for ring and rand_core 0.6, 0.3 for nanoid 0.5, and 0.4 for rand 0.10. Moving an entry to a newer line would drop that feature, so only take updates within the line.",
+      "description": "The direct getrandom entries only enable the wasm32 backend for the getrandom line that transitive crates use: 0.3 for nanoid 0.5 (through rand 0.9) in y-sweet-worker, and 0.4 for rand 0.10 and yrs (through fastrand) in y-sweet-core. Moving an entry to a newer line would drop that feature, so only take updates within the line.",
       "matchManagers": ["cargo"],
       "matchDepNames": ["getrandom", "getrandom_04"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false
+    },
+    {
+      "description": "bincode 3.0.0 is a compile_error! stub published when the project was discontinued, so stay on 2.x. Auth tokens are signed over bincode 2's standard encoding and stored snapshots use its legacy encoding.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["bincode"],
+      "allowedVersions": "<3"
+    },
+    {
+      "description": "y-monaco 0.1.6 imports monaco-editor/esm/vs/editor/editor.api.js, which the exports map added in monaco-editor 0.56 no longer allows. Stay on 0.55 until y-monaco supports the new layout.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["monaco-editor"],
+      "allowedVersions": "<0.56"
     },
     {
       "description": "Group non-major Rust crate updates across the crates, worker, and releaser workspaces.",

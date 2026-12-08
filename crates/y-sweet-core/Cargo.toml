@@ -18,17 +18,15 @@ async-trait = "0.1.71"
 bincode = { version = "2.0.1", features = ["serde"] }
 bytes = "1.5.0"
 data-encoding = "2.4.0"
-getrandom = { version = "0.2.10", features = ["js"] }
 rand = "0.10.3"
-reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots-no-provider"] }
-rusty-s3 = { version = "0.10.2", features = ["wasm_bindgen"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rusty-s3 = { version = "0.12.0", features = ["wasm_bindgen"] }
 serde = { version = "1.0.173", features = ["derive"] }
 serde_json = "1.0.103"
 sha2 = "0.11.1"
 thiserror = "2.0.21"
 tracing = "0.1.37"
-yrs = { version = "0.19.1" }
-yrs-kvstore = "0.3.0"
+yrs = { version = "0.28.2" }
 
 # Native S3 TLS uses an explicit provider; wasm uses the host's fetch/TLS stack.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
