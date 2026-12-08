@@ -2,7 +2,7 @@
     "name": "y-sweet-local-first-landscape",
     "private": true,
     "devDependencies": {
-        "@biomejs/biome": "1.9.4",
+        "@biomejs/biome": "2.6.10",
         "typescript": "6.0.3"
     },
     "dependencies": {
