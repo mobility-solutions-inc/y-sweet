@@ -58,6 +58,12 @@
       "enabled": false
     },
     {
+      "description": "bincode 3.0.0 is a compile_error! stub published when the project was discontinued, so stay on 2.x. Auth tokens are signed over bincode 2's standard encoding and stored snapshots use its legacy encoding.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["bincode"],
+      "allowedVersions": "<3"
+    },
+    {
       "description": "Group non-major Rust crate updates across the crates, worker, and releaser workspaces.",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
