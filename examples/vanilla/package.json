@@ -18,8 +18,8 @@
   },
   "devDependencies": {
     "eslint": "8.45.0",
-    "eslint-config-prettier": "^9.0.0",
-    "prettier": "^3.10.1",
-    "vite": "^8.4.0"
+    "eslint-config-prettier": "9.1.2",
+    "prettier": "3.10.2",
+    "vite": "8.4.1"
   }
 }

@@ -9,13 +9,13 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@types/ws": "^8.18.2",
-    "prettier": "^3.10.1",
-    "tsup": "^8.5.1",
-    "typescript": "^5.1.6",
-    "vitest": "^5.1.2",
-    "ws": "^8.23.1",
-    "yjs": "^13.6.7"
+    "@types/ws": "8.18.2",
+    "prettier": "3.10.2",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "ws": "8.23.1",
+    "yjs": "13.6.33"
   },
   "dependencies": {
     "@y-sweet/react": "0.9.1",

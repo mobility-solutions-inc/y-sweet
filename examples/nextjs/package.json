@@ -53,16 +53,16 @@
   },
   "devDependencies": {
     "@types/codemirror": "5.60.8",
-    "@types/is-hotkey": "^0.1.10",
-    "@types/jest": "^30.0.0",
+    "@types/is-hotkey": "0.1.10",
+    "@types/jest": "30.0.0",
     "@types/node": "26.6.5",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "eslint": "^9.39.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
-    "jest": "^30.5.2",
+    "jest": "30.5.2",
     "prettier": "3.10.1",
-    "prettier-plugin-tailwindcss": "^0.8.1",
+    "prettier-plugin-tailwindcss": "0.8.1",
     "ts-jest": "29.4.15",
     "y-sweet": "^0.9.1"
   }
