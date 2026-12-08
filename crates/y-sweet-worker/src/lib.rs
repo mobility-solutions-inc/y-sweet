@@ -4,6 +4,7 @@ use error::{Error, IntoResponse};
 use serde_json::{json, Value};
 use server_context::ServerContext;
 use std::collections::HashMap;
+use std::rc::Rc;
 #[cfg(feature = "fetch-event")]
 use worker::{event, Env};
 use worker::{Date, Method, Request, Response, ResponseBody, Result, RouteContext, Router, Url};
@@ -322,7 +323,8 @@ async fn forward_to_durable_object_with_doc_id(
     stub.fetch_with_request(req).await
 }
 
+#[derive(Clone)]
 struct DocIdPair {
     id: String,
-    doc: DocWithSyncKv,
+    doc: Rc<DocWithSyncKv>,
 }
