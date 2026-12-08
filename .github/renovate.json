@@ -51,7 +51,7 @@
       "rangeStrategy": "auto"
     },
     {
-      "description": "The direct getrandom entries only enable the wasm32 backend for the getrandom line that transitive crates use: 0.2 for ring and rand_core 0.6, 0.3 for nanoid 0.5, and 0.4 for rand 0.10. Moving an entry to a newer line would drop that feature, so only take updates within the line.",
+      "description": "The direct getrandom entries only enable the wasm32 backend for the getrandom line that transitive crates use: 0.3 for nanoid 0.5 (through rand 0.9) in y-sweet-worker, and 0.4 for rand 0.10 and yrs (through fastrand) in y-sweet-core. Moving an entry to a newer line would drop that feature, so only take updates within the line.",
       "matchManagers": ["cargo"],
       "matchDepNames": ["getrandom", "getrandom_04"],
       "matchUpdateTypes": ["major", "minor"],
