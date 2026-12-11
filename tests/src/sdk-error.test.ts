@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { YSweetError, YSweetErrorPayload } from '@y-sweet/sdk'
+import type { YSweetErrorPayload } from '@y-sweet/sdk'
+import { YSweetError } from '@y-sweet/sdk'
 
 function expectRoundTrip(payload: YSweetErrorPayload) {
   const message = YSweetError.getMessage(payload)

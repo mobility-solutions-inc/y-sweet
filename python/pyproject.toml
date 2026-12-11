@@ -31,8 +31,95 @@ addopts = "-ra -q"
 testpaths = ["tests"]
 pythonpath = [".", "src"]
 
+[tool.pyrefly]
+project-includes = ["src/**/*.py", "tests/**/*.py", "../tests/*.py"]
+search-path = ["src", "."]
+python-version = "3.12"
+enabled-ignores = ["pyrefly"]
+
+[tool.pyrefly.errors]
+implicit-any-parameter = "error"
+unannotated-return = "error"
+no-any-return = "error"
+unused-ignore = "error"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+preview = true
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "non-pep695-type-alias",
+    "non-pep695-generic-class",
+    "non-pep695-generic-function",
+    "typing-only-first-party-import",
+    "typing-only-third-party-import",
+    "typing-only-standard-library-import",
+    "line-too-long",
+    "raise-vanilla-args",
+    "commented-out-code",
+    "line-contains-todo",
+    "too-many-branches",
+    "too-many-arguments",
+    "too-many-locals",
+    "too-many-statements",
+    "too-many-return-statements",
+    "too-many-positional-arguments",
+    "missing-trailing-comma",
+    "missing-copyright-notice",
+    "missing-todo-link",
+    "complex-structure",
+    "compare-to-empty-string",
+    "too-many-nested-blocks",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    "assert",
+    "magic-value-comparison",
+    "class-as-data-structure",
+    "unused-function-argument",
+    "float-equality-comparison",
+    "import-private-name",
+    "private-member-access",
+    "undocumented-public-module",
+    "undocumented-public-function",
+    "undocumented-public-class",
+    "undocumented-public-method",
+    "undocumented-magic-method",
+    "docstring-missing-returns",
+    "no-self-use",
+    # These tests exercise the unittest API and launch the local Cargo server.
+    "pytest-unittest-assertion",
+    "pytest-unittest-raises-assertion",
+    "suspicious-subprocess-import",
+    "subprocess-without-shell-equals-true",
+    "start-process-with-partial-path",
+]
+"../tests/*.py" = [
+    "assert",
+    "magic-value-comparison",
+    "implicit-namespace-package",
+    "print",
+    "suspicious-subprocess-import",
+    "subprocess-without-shell-equals-true",
+    "undocumented-public-function",
+    "undocumented-public-class",
+    "undocumented-public-method",
+    "undocumented-magic-method",
+    "undocumented-public-init",
+    "start-process-with-partial-path",
+]
+
 [dependency-groups]
 dev = [
+    "pyrefly==1.5.1",
     "pytest>=9.0.3",
-    "ruff>=0.8.0",
+    "ruff==0.17.6",
+    "types-requests>=2.33.0.20261030",
 ]

@@ -1,5 +1,5 @@
 import { HttpClient } from './http'
-import { ClientToken } from './types'
+import type { ClientToken } from './types'
 
 export class DocConnection {
   private client: HttpClient
@@ -7,7 +7,7 @@ export class DocConnection {
 
   constructor(clientToken: ClientToken) {
     // Strip trailing slash from baseUrl
-    let baseUrl = clientToken.baseUrl.replace(/\/$/, '')
+    const baseUrl = clientToken.baseUrl.replace(/\/$/, '')
     this.client = new HttpClient(baseUrl, clientToken.token ?? null)
     this.docId = clientToken.docId
   }
@@ -35,7 +35,7 @@ export class DocConnection {
       throw new Error(`Failed to get doc ${this.docId}: ${result.status} ${result.statusText}`)
     }
 
-    let buffer = await result.arrayBuffer()
+    const buffer = await result.arrayBuffer()
     return new Uint8Array(buffer)
   }
 

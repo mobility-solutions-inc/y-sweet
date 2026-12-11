@@ -14,15 +14,17 @@ export function TextEditor() {
   const bindingRef = useRef<QuillBinding | null>(null)
 
   useEffect(() => {
-    if (bindingRef.current !== null) {
-      return
-    }
-    if (editorRef.current && awareness) {
+    let cancelled = false
+
+    async function bindEditor() {
       // These libraries are designed to work in the browser, and will cause warnings
       // if imported on the server. Nextjs renders components on both the server and
       // the client, so we import them lazily here when they are used on the client.
-      const Quill = require('quill').default
-      const QuillCursors = require('quill-cursors').default
+      const [{ default: Quill }, { default: QuillCursors }] = await Promise.all([
+        import('quill'),
+        import('quill-cursors'),
+      ])
+      if (cancelled || !editorRef.current || bindingRef.current) return
 
       Quill.register('modules/cursors', QuillCursors)
       const quill = new Quill(editorRef.current, {
@@ -38,7 +40,14 @@ export function TextEditor() {
           ],
         },
       })
-      bindingRef.current = new QuillBinding(yText!, quill, awareness!)
+      bindingRef.current = new QuillBinding(yText, quill, awareness)
+    }
+
+    void bindEditor()
+    return () => {
+      cancelled = true
+      bindingRef.current?.destroy()
+      bindingRef.current = null
     }
   }, [yText, awareness])
 

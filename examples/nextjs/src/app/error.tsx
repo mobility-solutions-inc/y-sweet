@@ -7,14 +7,14 @@ function Samp(props: { children: React.ReactNode }) {
 }
 
 function ErrorMessage(props: { error: YSweetError }) {
-  let { cause } = props.error
+  const { cause } = props.error
 
   if (!(props.error instanceof YSweetError)) {
-    throw props.error
+    throw new globalThis.Error('Expected a Y-Sweet error')
   }
 
   if (cause.code === 'ServerRefused' && cause.address === '127.0.0.1') {
-    let portArg = cause.port === 8080 ? '' : ` --port ${cause.port}`
+    const portArg = cause.port === 8080 ? '' : ` --port ${cause.port}`
     return (
       <p>
         It looks like you are trying to connect to a local server, but one isn’t running. Run{' '}
@@ -45,9 +45,7 @@ function ErrorMessage(props: { error: YSweetError }) {
   }
 }
 
-export default function Error(props: { error: any }) {
-  let message = <p>Check the server console for more information.</p>
-
+export default function Error(props: { error: globalThis.Error }) {
   const errMsg = props.error.message
   const error = YSweetError.fromMessage(errMsg)
 

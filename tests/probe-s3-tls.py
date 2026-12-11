@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Observe the real binary's TLS hellos through a byte-for-byte CONNECT relay.
 
 Only a HEAD of a random, nonexistent bucket is attempted, using dummy credentials.
@@ -9,23 +8,43 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import select
 import socket
 import subprocess
 import tempfile
 import threading
 import uuid
+from pathlib import Path
+from typing import TypedDict, cast
+
+
+class ProbeResult(TypedDict, total=False):
+    endpoint: str
+    binary_sha256: str
+    method: str
+    credentials: str
+    trust: str
+    tls_termination: bool
+    client_supported_groups: list[str]
+    client_key_shares: list[str]
+    tls: str
+    key_exchange: str
+    client_tls_bytes_forwarded: int
+    server_tls_bytes_forwarded: int
+    http_status: int
+    binary_exit_code: int
+    completed_http: bool
+
 
 GROUPS = {0x11EC: "X25519MLKEM768", 29: "X25519", 23: "secp256r1", 24: "secp384r1"}
 HOST = "s3.dualstack.us-east-2.amazonaws.com"
 
 
-def u16(data, offset):
-    return int.from_bytes(data[offset:offset + 2], "big")
+def u16(data: bytes | bytearray, offset: int) -> int:
+    return int.from_bytes(data[offset : offset + 2], "big")
 
 
-def extensions(hello, client):
+def extensions(hello: bytes | bytearray, *, client: bool) -> dict[int, bytes | bytearray]:
     offset = 35 + hello[34]  # legacy version, random, session ID
     if client:
         offset += 2 + u16(hello, offset)  # cipher suites
@@ -34,24 +53,24 @@ def extensions(hello, client):
         offset += 3  # cipher suite and compression method
     end = offset + 2 + u16(hello, offset)
     offset += 2
-    result = {}
+    result: dict[int, bytes | bytearray] = {}
     while offset < end:
         kind, size = u16(hello, offset), u16(hello, offset + 2)
-        result[kind] = hello[offset + 4:offset + 4 + size]
+        result[kind] = hello[offset + 4 : offset + 4 + size]
         offset += 4 + size
     assert offset == end == len(hello)
     return result
 
 
 class HelloObserver:
-    def __init__(self, client, result):
+    def __init__(self, *, client: bool, result: ProbeResult) -> None:
         self.client = client
         self.result = result
         self.records = bytearray()
         self.handshake = bytearray()
         self.done = False
 
-    def feed(self, data):
+    def feed(self, data: bytes) -> None:
         if self.done:
             return
         self.records.extend(data)
@@ -61,8 +80,8 @@ class HelloObserver:
             if len(self.records) < 5 + size:
                 return
             kind = self.records[0]
-            payload = self.records[5:5 + size]
-            del self.records[:5 + size]
+            payload = self.records[5 : 5 + size]
+            del self.records[: 5 + size]
             if kind != 22:  # handshake records only; ignore CCS/encrypted records
                 continue
             self.handshake.extend(payload)
@@ -72,7 +91,7 @@ class HelloObserver:
             if len(self.handshake) < 4 + size:
                 continue
             assert self.handshake[0] == (1 if self.client else 2)
-            ext = extensions(self.handshake[4:4 + size], self.client)
+            ext = extensions(self.handshake[4 : 4 + size], client=self.client)
             if self.client:
                 groups = ext[10]
                 self.result["client_supported_groups"] = [
@@ -94,45 +113,53 @@ class HelloObserver:
             return
 
 
-def relay(listener, result, errors):
+def relay(listener: socket.socket, result: ProbeResult, errors: list[str]) -> None:
     try:
-        client, _ = listener.accept()
-        with client:
-            client.settimeout(20)
-            # Read exactly the CONNECT headers; do not consume any TLS bytes.
-            request = bytearray()
-            while not request.endswith(b"\r\n\r\n"):
-                byte = client.recv(1)
-                assert byte and len(request) < 8192
-                request.extend(byte)
-            assert request.split(b"\r\n", 1)[0] == f"CONNECT {HOST}:443 HTTP/1.1".encode()
-            with socket.create_connection((HOST, 443), timeout=20) as upstream:
-                client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-                observers = {client: HelloObserver(True, result), upstream: HelloObserver(False, result)}
-                counts = {client: 0, upstream: 0}
-                while True:
-                    ready, _, _ = select.select([client, upstream], [], [], 20)
-                    assert ready, "TLS relay timed out"
-                    for source in ready:
-                        data = source.recv(16384)
-                        if not data:
-                            result["client_tls_bytes_forwarded"] = counts[client]
-                            result["server_tls_bytes_forwarded"] = counts[upstream]
-                            return
-                        observers[source].feed(data)
-                        destination = upstream if source is client else client
-                        destination.sendall(data)
-                        counts[source] += len(data)
-    except Exception as error:
+        _relay(listener, result)
+    except (AssertionError, OSError, KeyError, ValueError) as error:
         errors.append(str(error))
 
 
-def main():
+def _relay(listener: socket.socket, result: ProbeResult) -> None:
+    client, _ = listener.accept()
+    with client:
+        client.settimeout(20)
+        # Read exactly the CONNECT headers; do not consume any TLS bytes.
+        request = bytearray()
+        while not request.endswith(b"\r\n\r\n"):
+            byte = client.recv(1)
+            assert byte
+            assert len(request) < 8192
+            request.extend(byte)
+        assert request.split(b"\r\n", 1)[0] == f"CONNECT {HOST}:443 HTTP/1.1".encode()
+        with socket.create_connection((HOST, 443), timeout=20) as upstream:
+            client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            observers = {
+                client: HelloObserver(client=True, result=result),
+                upstream: HelloObserver(client=False, result=result),
+            }
+            counts = {client: 0, upstream: 0}
+            while True:
+                ready, _, _ = select.select([client, upstream], [], [], 20)
+                assert ready, "TLS relay timed out"
+                for source in ready:
+                    data = source.recv(16384)
+                    if not data:
+                        result["client_tls_bytes_forwarded"] = counts[client]
+                        result["server_tls_bytes_forwarded"] = counts[upstream]
+                        return
+                    observers[source].feed(data)
+                    destination = upstream if source is client else client
+                    destination.sendall(data)
+                    counts[source] += len(data)
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Built native y-sweet binary")
     args = parser.parse_args()
-    binary = args.binary.resolve(strict=True)
-    result = {
+    binary = cast("Path", args.binary).resolve(strict=True)
+    result: ProbeResult = {
         "endpoint": HOST,
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "method": "HEAD",
@@ -140,7 +167,7 @@ def main():
         "trust": "production WebPKI roots; certificate and hostname verification enabled",
         "tls_termination": False,
     }
-    errors = []
+    errors: list[str] = []
     with socket.socket() as listener, tempfile.TemporaryDirectory(prefix="ysweet-pq-probe-") as cwd:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -159,9 +186,20 @@ def main():
             "HTTPS_PROXY": f"http://127.0.0.1:{listener.getsockname()[1]}",
         }
         process = subprocess.run(
-            [str(binary), "serve", f"s3://ysweet-pq-probe-{uuid.uuid4().hex}",
-             "--host=127.0.0.1", "--port=0", "--prod"],
-            env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+            [
+                str(binary),
+                "serve",
+                f"s3://ysweet-pq-probe-{uuid.uuid4().hex}",
+                "--host=127.0.0.1",
+                "--port=0",
+                "--prod",
+            ],
+            check=False,
+            env=env,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
         )
         worker.join(timeout=25)
         assert not worker.is_alive(), "Relay did not finish"
@@ -176,7 +214,8 @@ def main():
         elif b"Received UNAUTHORIZED from S3-compatible API." in output:
             status = 401
         else:
-            raise AssertionError("Binary did not report the expected read-only S3 HTTP response")
+            msg = "Binary did not report the expected read-only S3 HTTP response"
+            raise AssertionError(msg)
         result.update(http_status=status, binary_exit_code=process.returncode, completed_http=True)
         assert process.returncode != 0, "Dummy bucket must not initialize a usable store"
         assert result["client_supported_groups"][0] == "X25519MLKEM768"

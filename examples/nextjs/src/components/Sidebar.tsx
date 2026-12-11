@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { Fragment, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { Dialog, Transition } from '@headlessui/react'
+import { Dialog, DialogPanel, Transition, TransitionChild } from '@headlessui/react'
 import { Bars3Icon, XMarkIcon } from '@heroicons/react/24/outline'
 import Logo from '../components/Logo'
 
@@ -11,7 +11,7 @@ function classNames(...classes: string[]) {
   return classes.filter(Boolean).join(' ')
 }
 
-type NavLinkProps = {
+interface NavLinkProps {
   href: string
   curRoute?: string
   children: React.JSX.Element | string
@@ -89,10 +89,10 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div className="h-screen w-full absolute">
-        <Transition.Root show={sidebarOpen} as={Fragment as any}>
+        <Transition show={sidebarOpen} as={Fragment}>
           <Dialog as="div" className="relative z-40 lg:hidden" onClose={setSidebarOpen}>
-            <Transition.Child
-              as={Fragment as any}
+            <TransitionChild
+              as={Fragment}
               enter="transition-opacity ease-linear duration-300"
               enterFrom="opacity-0"
               enterTo="opacity-100"
@@ -101,11 +101,11 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               leaveTo="opacity-0"
             >
               <div className="fixed inset-0 bg-gray-800/75" />
-            </Transition.Child>
+            </TransitionChild>
 
             <div className="fixed inset-0 z-40 flex">
-              <Transition.Child
-                as={Fragment as any}
+              <TransitionChild
+                as={Fragment}
                 enter="transition ease-in-out duration-300 transform"
                 enterFrom="-translate-x-full"
                 enterTo="translate-x-0"
@@ -113,9 +113,9 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                 leaveFrom="translate-x-0"
                 leaveTo="-translate-x-full"
               >
-                <Dialog.Panel className="relative flex w-full max-w-xs flex-col bg-pink-950 text-white text-bold">
-                  <Transition.Child
-                    as={Fragment as any}
+                <DialogPanel className="relative flex w-full max-w-xs flex-col bg-pink-950 text-white text-bold">
+                  <TransitionChild
+                    as={Fragment}
                     enter="ease-in-out duration-300"
                     enterFrom="opacity-0"
                     enterTo="opacity-100"
@@ -133,14 +133,14 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                         <XMarkIcon className="h-6 w-6 text-white" aria-hidden="true" />
                       </button>
                     </div>
-                  </Transition.Child>
+                  </TransitionChild>
                   <Nav curRoute={curRoute} onClickLink={() => setSidebarOpen(false)} />
-                </Dialog.Panel>
-              </Transition.Child>
+                </DialogPanel>
+              </TransitionChild>
               <div className="w-14 shrink-0">{/* Force sidebar to shrink to fit close icon */}</div>
             </div>
           </Dialog>
-        </Transition.Root>
+        </Transition>
 
         {/* Static sidebar for desktop */}
         <div className="hidden lg:fixed lg:inset-y-0 lg:flex lg:w-64 lg:flex-col relative z-10">

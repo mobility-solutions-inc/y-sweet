@@ -1,6 +1,5 @@
-import * as Y from 'yjs'
+import type * as Y from 'yjs'
 import {
-  type AuthEndpoint,
   EVENT_CONNECTION_STATUS,
   EVENT_LOCAL_CHANGES,
   STATUS_CONNECTED,
@@ -9,9 +8,8 @@ import {
   STATUS_HANDSHAKING,
   STATUS_OFFLINE,
   YSweetProvider,
-  type YSweetProviderParams,
-  type YSweetStatus,
 } from './provider'
+import type { AuthEndpoint, YSweetProviderParams, YSweetStatus } from './provider'
 export {
   AuthEndpoint,
   EVENT_CONNECTION_STATUS,

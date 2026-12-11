@@ -1,4 +1,4 @@
-import { Doc } from 'yjs'
+import type { Doc } from 'yjs'
 import * as Y from 'yjs'
 import { getOrCreateKey } from './keystore'
 import { decryptData, encryptData } from './encryption'
@@ -34,12 +34,12 @@ export async function createIndexedDBProvider(doc: Doc, docId: string): Promise<
   const db = await openIndexedDB(DB_PREFIX + docId)
   const encryptionKey = await getOrCreateKey()
 
-  let provider = new IndexedDBProvider(doc, docId, db, encryptionKey)
+  const provider = new IndexedDBProvider(doc, docId, db, encryptionKey)
   return provider
 }
 
 export class IndexedDBProvider {
-  lastUpdateKey: number = -1
+  lastUpdateKey = -1
   broadcastChannel: BroadcastChannel
 
   constructor(
@@ -48,18 +48,17 @@ export class IndexedDBProvider {
     private db: IDBDatabase,
     private encryptionKey: CryptoKey,
   ) {
-    this.handleUpdate = this.handleUpdate.bind(this)
-    doc.on('update', this.handleUpdate)
+    doc.on('update', this.onUpdate)
 
     this.broadcastChannel = new BroadcastChannel(`y-sweet-${docId}`)
 
     this.broadcastChannel.onmessage = (event) => {
       if (event.data > this.lastUpdateKey) {
-        this.loadFromDb()
+        void this.loadFromDb()
       }
     }
 
-    this.loadFromDb()
+    void this.loadFromDb()
   }
 
   private updateKey() {
@@ -68,7 +67,7 @@ export class IndexedDBProvider {
   }
 
   async loadFromDb() {
-    let range = IDBKeyRange.lowerBound(this.lastUpdateKey, true)
+    const range = IDBKeyRange.lowerBound(this.lastUpdateKey, true)
     const updates = await this.getAllValues(range)
 
     this.doc.transact(() => {
@@ -81,11 +80,15 @@ export class IndexedDBProvider {
   }
 
   destroy() {
-    this.doc.off('update', this.handleUpdate)
+    this.doc.off('update', this.onUpdate)
     this.broadcastChannel.close()
   }
 
-  async handleUpdate(update: Uint8Array, origin: any) {
+  private onUpdate = (update: Uint8Array, origin: unknown) => {
+    void this.handleUpdate(update, origin)
+  }
+
+  async handleUpdate(update: Uint8Array, origin: unknown) {
     if (origin === this) {
       return
     }
@@ -95,7 +98,7 @@ export class IndexedDBProvider {
     while (true) {
       await this.loadFromDb()
       let key = this.updateKey()
-      let newCount = await this.insertValue(key, update)
+      const newCount = await this.insertValue(key, update)
 
       if (newCount === null) {
         // Another writer wrote before we could; reload and try again.
@@ -116,12 +119,12 @@ export class IndexedDBProvider {
     this.broadcastChannel.postMessage(this.lastUpdateKey)
   }
 
-  async getAllValues(range?: IDBKeyRange): Promise<Array<BytesWithKey>> {
-    let transaction = this.db.transaction(OBJECT_STORE_NAME)
-    let objectStore = transaction.objectStore(OBJECT_STORE_NAME)
+  async getAllValues(range?: IDBKeyRange): Promise<BytesWithKey[]> {
+    const transaction = this.db.transaction(OBJECT_STORE_NAME)
+    const objectStore = transaction.objectStore(OBJECT_STORE_NAME)
     const request = objectStore.getAll(range)
 
-    let result = await new Promise<Array<BytesWithKey>>((resolve, reject) => {
+    const result = await new Promise<BytesWithKey[]>((resolve, reject) => {
       request.onsuccess = () => {
         resolve(request.result)
       }
@@ -130,7 +133,7 @@ export class IndexedDBProvider {
 
     return await Promise.all(
       result.map(async (data) => {
-        let value = await decryptData(data.value, this.encryptionKey)
+        const value = await decryptData(data.value, this.encryptionKey)
 
         return {
           key: data.key,
@@ -143,14 +146,14 @@ export class IndexedDBProvider {
   async saveWholeState(key: number): Promise<boolean> {
     const update = Y.encodeStateAsUpdate(this.doc)
     const encryptedUpdate = await encryptData(update, this.encryptionKey)
-    let transaction = this.db.transaction(OBJECT_STORE_NAME, 'readwrite')
-    let objectStore = transaction.objectStore(OBJECT_STORE_NAME)
+    const transaction = this.db.transaction(OBJECT_STORE_NAME, 'readwrite')
+    const objectStore = transaction.objectStore(OBJECT_STORE_NAME)
 
     if (await this.hasValue(objectStore, key)) {
       return false
     }
 
-    let range = IDBKeyRange.upperBound(key, false)
+    const range = IDBKeyRange.upperBound(key, false)
     objectStore.delete(range)
 
     objectStore.add({
@@ -177,7 +180,7 @@ export class IndexedDBProvider {
    **/
   async insertValue(key: number, value: Uint8Array): Promise<number | null> {
     const encryptedValue = await encryptData(value, this.encryptionKey)
-    let objectStore = this.db
+    const objectStore = this.db
       .transaction(OBJECT_STORE_NAME, 'readwrite')
       .objectStore(OBJECT_STORE_NAME)
 
@@ -195,8 +198,8 @@ export class IndexedDBProvider {
       request.onerror = reject
     })
 
-    let countRequest = objectStore.count()
-    let count = await new Promise<number>((resolve, reject) => {
+    const countRequest = objectStore.count()
+    const count = await new Promise<number>((resolve, reject) => {
       countRequest.onsuccess = () => resolve(countRequest.result)
       countRequest.onerror = reject
     })

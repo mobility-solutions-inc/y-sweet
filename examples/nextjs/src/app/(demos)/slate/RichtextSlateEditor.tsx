@@ -1,11 +1,11 @@
+import type { TextWithRemoteCursors } from '@slate-yjs/react'
 import React, { useCallback, useMemo, useEffect } from 'react'
-import { flushSync } from 'react-dom'
 import isHotkey from 'is-hotkey'
 import { Editable, withReact, useSlate, Slate } from 'slate-react'
 import type { ReactEditor, RenderElementProps, RenderLeafProps } from 'slate-react'
-import { Editor, Transforms, createEditor, Element as SlateElement, Text } from 'slate'
-import type { BaseEditor, Descendant } from 'slate'
-import * as Y from 'yjs'
+import { Editor, Transforms, createEditor, Element as SlateElement } from 'slate'
+import type { BaseEditor, Descendant, Text } from 'slate'
+import type * as Y from 'yjs'
 import { withYjs, YjsEditor, withCursors, withYHistory } from '@slate-yjs/core'
 import type { Awareness } from 'y-protocols/awareness'
 import {
@@ -60,21 +60,62 @@ type BlockType =
 type AlignType = typeof AlignLeft | typeof AlignCenter | typeof AlignRight | typeof AlignJustify
 type MarkType = typeof BoldMark | typeof ItalicMark | typeof UnderlineMark | typeof CodeMark
 
-type ParagraphElement = { type: typeof ParagraphType; children: Descendant[] }
-type HeadingOneElement = { type: typeof HeadingOneType; children: Descendant[] }
-type HeadingTwoElement = { type: typeof HeadingTwoType; children: Descendant[] }
-type BlockquoteElement = { type: typeof BlockquoteType; children: Descendant[] }
-type BulletedListElement = { type: typeof BulletedListType; children: Descendant[] }
-type NumberedListElement = { type: typeof NumberedListType; children: Descendant[] }
-type ListItemElement = { type: typeof ListItemType; children: Descendant[] }
-type AlignLeftElement = { align: typeof AlignLeft; children: Descendant[] }
-type AlignCenterElement = { align: typeof AlignCenter; children: Descendant[] }
-type AlignRightElement = { align: typeof AlignRight; children: Descendant[] }
-type AlignJustifyElement = { align: typeof AlignJustify; children: Descendant[] }
-type BoldText = { [BoldMark]?: true }
-type ItalicText = { [ItalicMark]?: true }
-type UnderlineText = { [UnderlineMark]?: true }
-type CodeText = { [CodeMark]?: true }
+interface ParagraphElement {
+  type: typeof ParagraphType
+  children: Descendant[]
+}
+interface HeadingOneElement {
+  type: typeof HeadingOneType
+  children: Descendant[]
+}
+interface HeadingTwoElement {
+  type: typeof HeadingTwoType
+  children: Descendant[]
+}
+interface BlockquoteElement {
+  type: typeof BlockquoteType
+  children: Descendant[]
+}
+interface BulletedListElement {
+  type: typeof BulletedListType
+  children: Descendant[]
+}
+interface NumberedListElement {
+  type: typeof NumberedListType
+  children: Descendant[]
+}
+interface ListItemElement {
+  type: typeof ListItemType
+  children: Descendant[]
+}
+interface AlignLeftElement {
+  align: typeof AlignLeft
+  children: Descendant[]
+}
+interface AlignCenterElement {
+  align: typeof AlignCenter
+  children: Descendant[]
+}
+interface AlignRightElement {
+  align: typeof AlignRight
+  children: Descendant[]
+}
+interface AlignJustifyElement {
+  align: typeof AlignJustify
+  children: Descendant[]
+}
+interface BoldText {
+  [BoldMark]?: true
+}
+interface ItalicText {
+  [ItalicMark]?: true
+}
+interface UnderlineText {
+  [UnderlineMark]?: true
+}
+interface CodeText {
+  [CodeMark]?: true
+}
 
 type CustomElement =
   | ParagraphElement
@@ -88,7 +129,11 @@ type CustomElement =
   | AlignCenterElement
   | AlignRightElement
   | AlignJustifyElement
-type CustomText = { text: string } & BoldText & ItalicText & UnderlineText & CodeText
+type CustomText = TextWithRemoteCursors<CursorData> &
+  BoldText &
+  ItalicText &
+  UnderlineText &
+  CodeText
 
 declare module 'slate' {
   interface CustomTypes {
@@ -180,7 +225,7 @@ const RichtextSlateEditor = ({
           autoFocus
           onKeyDown={(event) => {
             for (const hotkey in HOTKEYS) {
-              if (isHotkey(hotkey, event as any)) {
+              if (isHotkey(hotkey, event.nativeEvent)) {
                 event.preventDefault()
 
                 const mark = HOTKEYS[hotkey]
@@ -247,7 +292,9 @@ const isBlockActive = (editor: Editor, format: string, blockType: 'type' | 'alig
     Editor.nodes(editor, {
       at: Editor.unhangRange(editor, selection),
       match: (n) =>
-        !Editor.isEditor(n) && SlateElement.isElement(n) && (n as any)[blockType] === format,
+        !Editor.isEditor(n) &&
+        SlateElement.isElement(n) &&
+        (n as Partial<Record<'type' | 'align', string>>)[blockType] === format,
     }),
   )
 
@@ -334,7 +381,7 @@ const Leaf = ({ attributes, children, leaf }: RenderLeafProps) => {
   return <span {...attributes}>{children}</span>
 }
 
-type CursorData = {
+interface CursorData extends Record<string, unknown> {
   name: string
   color: string
 }

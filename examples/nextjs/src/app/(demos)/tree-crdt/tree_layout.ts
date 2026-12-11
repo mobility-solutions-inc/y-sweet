@@ -1,6 +1,6 @@
-import { YTreeNode } from './ytree'
+import type { YTreeNode } from './ytree'
 
-export type Point = {
+export interface Point {
   x: number
   y: number
   radius?: number
@@ -32,7 +32,7 @@ export class NodeBox {
     ySize: number,
     parent: LayoutNode | null,
   ): LayoutNode[] {
-    let nodes: LayoutNode[] = []
+    const nodes: LayoutNode[] = []
     const thisNode: LayoutNode = {
       x: (xOffset + this.width / 2) * xSize,
       y: yOffset * ySize + ySize / 2,
@@ -42,7 +42,7 @@ export class NodeBox {
     }
     nodes.push(thisNode)
 
-    for (let child of this.children) {
+    for (const child of this.children) {
       nodes.push(...child.getChildrenInner(xOffset, yOffset + 1, xSize, ySize, thisNode))
       xOffset += child.width
     }

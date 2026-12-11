@@ -39,7 +39,7 @@ export function CodeEditor() {
 
     const view = new EditorView({
       parent,
-      doc: yText.toString(),
+      doc: yText.toJSON(),
       extensions: [
         keymap.of(yUndoManagerKeymap),
         basicSetup,

@@ -1,13 +1,11 @@
 import { describe, expect, test, beforeAll, afterAll } from 'vitest'
 import { DocumentManager, YSweetError } from '@y-sweet/sdk'
-import {
-  createYjsProvider as createYjsProvider_,
-  YSweetProviderParams,
-  AuthEndpoint,
-} from '@y-sweet/react'
+import type { YSweetProviderParams, AuthEndpoint } from '@y-sweet/react'
+import { createYjsProvider as createYjsProvider_ } from '@y-sweet/react'
 import { WebSocket } from 'ws'
 import * as Y from 'yjs'
-import { Server, ServerConfiguration } from './server'
+import type { ServerConfiguration } from './server'
+import { Server } from './server'
 import { waitForProviderSync, waitForProviderSyncChanges } from './util'
 
 /**
@@ -22,7 +20,7 @@ function createYjsProvider(
   extraOptions: YSweetProviderParams,
 ) {
   extraOptions = {
-    WebSocketPolyfill: require('ws'),
+    WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket,
     ...extraOptions,
   }
   return createYjsProvider_(doc, docId, authEndpoint, extraOptions)
@@ -30,11 +28,11 @@ function createYjsProvider(
 
 const CONFIGURATIONS: ServerConfiguration[] = [{ useAuth: false }, { useAuth: true }]
 
-let S3_ACCESS_KEY_ID = process.env.Y_SWEET_S3_ACCESS_KEY_ID
-let S3_SECRET_KEY = process.env.Y_SWEET_S3_SECRET_KEY
-let S3_REGION = process.env.Y_SWEET_S3_REGION
-let S3_BUCKET_PREFIX = process.env.Y_SWEET_S3_BUCKET_PREFIX
-let S3_BUCKET_NAME = process.env.Y_SWEET_S3_BUCKET_NAME
+const S3_ACCESS_KEY_ID = process.env.Y_SWEET_S3_ACCESS_KEY_ID
+const S3_SECRET_KEY = process.env.Y_SWEET_S3_SECRET_KEY
+const S3_REGION = process.env.Y_SWEET_S3_REGION
+const S3_BUCKET_PREFIX = process.env.Y_SWEET_S3_BUCKET_PREFIX
+const S3_BUCKET_NAME = process.env.Y_SWEET_S3_BUCKET_NAME
 //run s3 tests if env vars set
 if (S3_ACCESS_KEY_ID && S3_REGION && S3_SECRET_KEY && S3_BUCKET_PREFIX && S3_BUCKET_NAME) {
   CONFIGURATIONS.push({
@@ -79,9 +77,9 @@ describe.each(CONFIGURATIONS)(
       // It's ugly to access a private member like this, but
       // it's the best way to avoid changing the SDK API for a
       // test that is temporary anyway.
-      let client = (DOCUMENT_MANANGER as any).client
-
-      let result = await client.request('check_store', 'GET')
+      const result = await fetch(`http://127.0.0.1:${SERVER.port}/check_store`, {
+        headers: SERVER.serverToken ? { Authorization: `Bearer ${SERVER.serverToken}` } : {},
+      })
       expect(result.ok).toBe(true)
     })
 
@@ -96,11 +94,13 @@ describe.each(CONFIGURATIONS)(
       // When running Cloudflare's workerd locally, sometimes the call following
       // the 404 will fail with a 500.
       // Not sure why, but this is a workaround.
-      await DOCUMENT_MANANGER.createDoc().catch(() => {})
+      await DOCUMENT_MANANGER.createDoc().catch(() => {
+        /* empty */
+      })
     })
 
     test('Connection token should have baseUrl', async () => {
-      let token = await DOCUMENT_MANANGER.getOrCreateDocAndToken('foobar')
+      const token = await DOCUMENT_MANANGER.getOrCreateDocAndToken('foobar')
 
       expect(token.baseUrl).toBeDefined()
     })
@@ -134,7 +134,7 @@ describe.each(CONFIGURATIONS)(
       })
 
       const newText = newDoc.getText('test')
-      expect(newText.toString()).toBe('Hello, world!')
+      expect(newText.toJSON()).toBe('Hello, world!')
     })
 
     test('Fetch doc as update', async () => {
@@ -144,7 +144,7 @@ describe.each(CONFIGURATIONS)(
       const doc = new Y.Doc()
       const provider = createYjsProvider(doc, docResult.docId, getClientToken, {})
 
-      let map = doc.getMap('test')
+      const map = doc.getMap('test')
       map.set('foo', 'bar')
       map.set('baz', 'qux')
 
@@ -152,12 +152,12 @@ describe.each(CONFIGURATIONS)(
 
       const update = await DOCUMENT_MANANGER.getDocAsUpdate(docResult.docId)
 
-      let newDoc = new Y.Doc()
+      const newDoc = new Y.Doc()
       newDoc.transact(() => {
         Y.applyUpdate(newDoc, update)
       })
 
-      let newMap = newDoc.getMap('test')
+      const newMap = newDoc.getMap('test')
       expect(newMap.get('foo')).toBe('bar')
       expect(newMap.get('baz')).toBe('qux')
     })
@@ -167,10 +167,10 @@ describe.each(CONFIGURATIONS)(
 
       const doc = new Y.Doc()
 
-      let map = doc.getMap('abc123')
+      const map = doc.getMap('abc123')
       map.set('123', '456')
 
-      let update = Y.encodeStateAsUpdate(doc)
+      const update = Y.encodeStateAsUpdate(doc)
 
       await DOCUMENT_MANANGER.updateDoc(docResult.docId, update)
 
@@ -179,7 +179,7 @@ describe.each(CONFIGURATIONS)(
       const provider = createYjsProvider(doc, docResult.docId, getClientToken, {})
       await waitForProviderSync(provider)
 
-      let newMap = doc.getMap('abc123')
+      const newMap = doc.getMap('abc123')
       expect(newMap.get('123')).toBe('456')
     })
 
@@ -206,6 +206,7 @@ describe.each(CONFIGURATIONS)(
       doc.getMap('test').set('foo', 'bar')
 
       await waitForProviderSync(provider)
+      // oxlint-disable-next-line typescript/no-deprecated -- Verify y-websocket compatibility.
       expect(provider.synced).toBe(true)
 
       // Create a second doc.
@@ -253,17 +254,17 @@ describe.each(CONFIGURATIONS)(
         expect(key.token).toBeDefined()
         delete key.token
 
-        let ws = new WebSocket(`${key.url}/${key.docId}`)
-        let result = new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(`${key.url}/${key.docId}`)
+        const result = new Promise<void>((resolve, reject) => {
           ws.addEventListener('open', () => {
             resolve()
           })
           ws.addEventListener('error', (e) => {
-            reject(e.message)
+            reject(new Error(e.message))
           })
         })
 
-        await expect(result).rejects.toContain('401')
+        await expect(result).rejects.toThrow('401')
       })
 
       test('Attempting to update a document with read-only authorization should fail', async () => {
@@ -274,7 +275,7 @@ describe.each(CONFIGURATIONS)(
         })
 
         const doc1 = new Y.Doc()
-        const provider = createYjsProvider(doc1, docId, async () => clientToken, {})
+        const provider = createYjsProvider(doc1, docId, () => Promise.resolve(clientToken), {})
         await waitForProviderSync(provider)
 
         doc1.getMap('test').set('foo', 'bar')
@@ -296,7 +297,7 @@ describe.each(CONFIGURATIONS)(
 
         // expect there to be no update
         await new Promise((res, rej) => {
-          doc1.once('update', () => rej('Expected update event to not fire'))
+          doc1.once('update', () => rej(new Error('Expected update event to not fire')))
           setTimeout(res, 1000)
         })
 
@@ -311,14 +312,19 @@ describe.each(CONFIGURATIONS)(
         })
 
         const doc1 = new Y.Doc()
-        const provider = createYjsProvider(doc1, docId, async () => clientToken, {})
+        const provider = createYjsProvider(doc1, docId, () => Promise.resolve(clientToken), {})
         await waitForProviderSync(provider)
 
         doc1.getMap('test').set('foo', 'bar')
         await waitForProviderSyncChanges(provider)
 
         const doc2 = new Y.Doc()
-        const provider2 = createYjsProvider(doc2, docId, async () => readOnlyClientToken, {})
+        const provider2 = createYjsProvider(
+          doc2,
+          docId,
+          () => Promise.resolve(readOnlyClientToken),
+          {},
+        )
         await waitForProviderSync(provider2)
         expect(doc2.getMap('test').get('foo')).toBe('bar')
 
@@ -328,7 +334,7 @@ describe.each(CONFIGURATIONS)(
 
         // expect there to be no update
         await new Promise((res, rej) => {
-          doc1.once('update', () => rej('Expected update event to not fire'))
+          doc1.once('update', () => rej(new Error('Expected update event to not fire')))
           setTimeout(res, 1000)
         })
 

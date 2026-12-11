@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { Debuggable, DebuggableEntry, EntityType } from '.'
+import type { Debuggable, DebuggableEntry, EntityType } from '.'
 import { DebuggableYjsMap, debuggableYjsItem } from './yjs'
 
 export class DebuggableYDoc implements Debuggable {
@@ -19,19 +19,19 @@ export class DebuggableYDoc implements Debuggable {
 
   entries(): DebuggableEntry[] {
     return this.keys.map((key) => {
-      let abstractItem = this._doc.get(key)
+      const abstractItem = this._doc.get(key)
 
       if (abstractItem._start !== null) {
-        let array = this._doc.getArray(key)
+        const array = this._doc.getArray(key)
         return { key, value: new DebuggableYjsArrayOrText(array) }
       } else {
-        let map = this._doc.getMap(key)
+        const map = this._doc.getMap(key)
         return { key, value: new DebuggableYjsMap(map) }
       }
     })
   }
 
-  value(): any {
+  value(): unknown {
     return null
   }
 
@@ -44,8 +44,8 @@ export class DebuggableYDoc implements Debuggable {
     // but we only want to know when a top-level key has been
     // added. So on every update, we make a list of the keys
     // and check if it's changed.
-    let callback = () => {
-      let keys = Array.from(this._doc.share.keys())
+    const callback = () => {
+      const keys = Array.from(this._doc.share.keys())
       // Since keys can only be added, we can simply compare the
       // lengths to know if it has changed.
       if (keys.length !== this.keys.length) {
@@ -86,7 +86,7 @@ class DebuggableYjsArrayOrText implements Debuggable {
 
   displayAsText: boolean
 
-  constructor(private readonly _item: Y.Array<any>) {
+  constructor(private readonly _item: Y.Array<unknown>) {
     this.displayAsText = false
   }
 
@@ -106,7 +106,7 @@ class DebuggableYjsArrayOrText implements Debuggable {
 
   value() {
     if (this.displayAsText) {
-      let items = collectLinkedList(this._item._start)
+      const items = collectLinkedList(this._item._start)
       return items
     }
     return null

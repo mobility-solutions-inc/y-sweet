@@ -1,4 +1,4 @@
-name: Check TypeScript code
+name: Check JavaScript and TypeScript
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [ "main" ]
 
 jobs:
-  check-ts-format:
+  check-js:
     runs-on: ubuntu-latest
     steps:
     - name: Check out code
@@ -17,31 +17,10 @@ jobs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '26'
+        cache: npm
 
-    - name: Check Formatting of Examples
-      run: npx prettier --check "**/src/**/*.{js,ts,tsx}"
-      working-directory: examples/
+    - name: Install dependencies
+      run: npm ci
 
-    - name: Check Formatting of Debugger
-      run: npx prettier --check "src/**/*.{ts,tsx}"
-      working-directory: debugger/
-
-    - name: Check Formatting of Tests
-      run: npx prettier --check "src/**/*.ts"
-      working-directory: tests/
-
-    - name: Check Formatting of React lib
-      run: npx prettier --check "src/**/*.{ts,tsx}"
-      working-directory: js-pkg/react/
-
-    - name: Check Formatting of SDK
-      run: npx prettier --check "src/**/*.{ts,tsx}"
-      working-directory: js-pkg/sdk/
-
-    - name: Check Formatting of client
-      run: npx prettier --check "src/**/*.{ts,tsx}"
-      working-directory: js-pkg/client/
-
-    - name: Check Formatting of doc generator
-      run: npx prettier --check "**/*.{ts,tsx}"
-      working-directory: js-pkg/gen-docs/
+    - name: Check build, formatting, lint, and types
+      run: npm run check:js

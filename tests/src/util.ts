@@ -1,6 +1,6 @@
-import { YSweetProvider } from '@y-sweet/react'
+import type { YSweetProvider } from '@y-sweet/react'
 
-export async function waitForProviderSync(provider: YSweetProvider, timeoutMillis: number = 1_000) {
+export async function waitForProviderSync(provider: YSweetProvider, timeoutMillis = 1_000) {
   return new Promise<void>((resolve, reject) => {
     function onSync(synced: boolean) {
       if (synced) {
@@ -10,15 +10,12 @@ export async function waitForProviderSync(provider: YSweetProvider, timeoutMilli
     provider.once('sync', onSync)
     setTimeout(() => {
       provider.off('sync', onSync)
-      reject('Timed out waiting for provider to sync.')
+      reject(new Error('Timed out waiting for provider to sync.'))
     }, timeoutMillis)
   })
 }
 
-export async function waitForProviderSyncChanges(
-  provider: YSweetProvider,
-  timeoutMillis: number = 1_000,
-) {
+export async function waitForProviderSyncChanges(provider: YSweetProvider, timeoutMillis = 1_000) {
   return new Promise<void>((resolve, reject) => {
     // wait for local changes to be false, meaning that the provider has synced its changes to the server
     function onLocalChanges(hasLocalChanges: boolean) {
@@ -29,7 +26,7 @@ export async function waitForProviderSyncChanges(
     provider.on('local-changes', onLocalChanges)
     setTimeout(() => {
       provider.off('local-changes', onLocalChanges)
-      reject('Timed out waiting for provider to have local changes.')
+      reject(new Error('Timed out waiting for provider to have local changes.'))
     }, timeoutMillis)
   })
 }

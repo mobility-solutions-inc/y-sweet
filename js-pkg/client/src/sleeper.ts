@@ -28,6 +28,6 @@ export class Sleeper {
    * Wakes up the timeout if it has not completed yet.
    */
   wake() {
-    this.resolve && this.resolve()
+    this.resolve?.()
   }
 }

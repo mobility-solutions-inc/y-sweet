@@ -1,11 +1,11 @@
 'use client'
 
-import { useAwareness, useYDoc, useYjsProvider } from '@y-sweet/react'
+import { useAwareness, useYDoc } from '@y-sweet/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as Y from 'yjs'
-import { Debuggable, DebuggableEntry } from '../lib/debuggable'
+import type { Debuggable, DebuggableEntry } from '../lib/debuggable'
 import { DebuggableYDoc } from '@/lib/debuggable/ydoc'
-import { Awareness } from 'y-protocols/awareness'
+import type { Awareness } from 'y-protocols/awareness'
 import { DebuggableAwareness } from '@/lib/debuggable/yawareness'
 
 export function Debugger() {
@@ -28,14 +28,14 @@ export function Debugger() {
   )
 }
 
-type DocEntryViewProps = {
+interface DocEntryViewProps {
   doc: Y.Doc
 }
 
 function AwarenessView(props: { awareness: Awareness }) {
   const debuggable = useMemo(() => new DebuggableAwareness(props.awareness), [props.awareness])
 
-  let [_, setRenderVersion] = useState(0)
+  const [_, setRenderVersion] = useState(0)
 
   useEffect(() => {
     const clear = debuggable.listen(() => {
@@ -53,9 +53,9 @@ function AwarenessView(props: { awareness: Awareness }) {
 }
 
 function DocEntryView(props: DocEntryViewProps) {
-  let debuggable = useMemo(() => new DebuggableYDoc(props.doc), [props.doc])
+  const debuggable = useMemo(() => new DebuggableYDoc(props.doc), [props.doc])
 
-  let [_, setRenderVersion] = useState(0)
+  const [_, setRenderVersion] = useState(0)
 
   // NB This listen only actually matters when going from 0 to 1 entries.
   useEffect(() => {
@@ -80,9 +80,9 @@ function DocEntryView(props: DocEntryViewProps) {
 }
 
 function DebuggableItems(props: { debuggable: Debuggable }) {
-  let { debuggable } = props
+  const { debuggable } = props
 
-  let [_, setRenderVersion] = useState(0)
+  const [_, setRenderVersion] = useState(0)
 
   useEffect(() => {
     const clear = debuggable.listen(() => {
@@ -119,9 +119,9 @@ function TypePill(props: { type?: string; onClick?: (e: React.MouseEvent) => voi
 function DebuggableItem(props: { entry: DebuggableEntry }) {
   const { entry } = props
   const [expanded, setExpanded] = useState(true)
-  let [_, setRenderVersion] = useState(0)
+  const [_, setRenderVersion] = useState(0)
 
-  const toggleExpanded = useCallback((e: React.MouseEvent) => {
+  const toggleExpanded = useCallback(() => {
     setExpanded((expanded) => !expanded)
   }, [])
 
@@ -181,7 +181,7 @@ function DebuggableItem(props: { entry: DebuggableEntry }) {
 }
 
 function TextView(props: { value: Debuggable }) {
-  let [_, setRenderVersion] = useState(0)
+  const [_, setRenderVersion] = useState(0)
 
   useEffect(() => {
     const clear = props.value.listen(() => {
@@ -193,7 +193,7 @@ function TextView(props: { value: Debuggable }) {
 
   return (
     <div>
-      {props.value.value().map((d: Y.Item, i: number) => {
+      {(props.value.value() as Y.Item[]).map((d: Y.Item, i: number) => {
         if (d.content instanceof Y.ContentString) {
           return (
             <span className="text-gray-300 whitespace-pre-wrap" key={i}>
@@ -203,9 +203,10 @@ function TextView(props: { value: Debuggable }) {
         }
 
         if (d.content instanceof Y.ContentFormat) {
-          let tag = d.content.key
-          let start = d.content.value !== null
-          let value = d.content.value === true ? '' : `=${JSON.stringify(d.content.value)}`
+          const tag = d.content.key
+          const contentValue: unknown = d.content.value
+          const start = contentValue !== null
+          const value = contentValue === true ? '' : `=${JSON.stringify(contentValue)}`
 
           if (start) {
             return <span className="text-orange-300" key={i}>{`<${tag}${value}>`}</span>
@@ -221,7 +222,7 @@ function TextView(props: { value: Debuggable }) {
   )
 }
 
-function PrettyKey(props: { k: any }) {
+function PrettyKey(props: { k: string | number }) {
   const { k } = props
 
   let color = 'text-pink-300'
@@ -232,7 +233,7 @@ function PrettyKey(props: { k: any }) {
   return <span className={`${color} select-none`}>{k}</span>
 }
 
-function PrettyValue(props: { value: any }) {
+function PrettyValue(props: { value: unknown }) {
   if (typeof props.value === 'string') {
     return <PrettyString value={props.value} />
   } else if (typeof props.value === 'boolean') {

@@ -6,7 +6,7 @@ import { YSweetError } from './error'
  * Otherwise, the body is sent as a JSON body with the `Content-Type`
  * header set to `application/json`.
  */
-export type BodyType = Record<string, any> | Uint8Array
+export type BodyType = object | Uint8Array
 
 export class HttpClient {
   private token: string | null = null
@@ -42,7 +42,7 @@ export class HttpClient {
     // (e.g. Cloudflare Workers). To work around this, we simply add a cache-busting query
     // param.
     const cacheBust = generateRandomString()
-    let url = `${this.baseUrl}/${path}?z=${cacheBust}`
+    const url = `${this.baseUrl}/${path}?z=${cacheBust}`
     let result: Response
     try {
       result = await fetch(url, {
@@ -50,12 +50,22 @@ export class HttpClient {
         body: rawBody!,
         headers,
       })
-    } catch (error: any) {
-      if (error.cause?.code === 'ECONNREFUSED') {
-        let { address, port } = error.cause
+    } catch (error) {
+      const cause: unknown = error instanceof Error && 'cause' in error ? error.cause : undefined
+      if (
+        cause !== null &&
+        typeof cause === 'object' &&
+        'code' in cause &&
+        cause.code === 'ECONNREFUSED' &&
+        'address' in cause &&
+        typeof cause.address === 'string' &&
+        'port' in cause &&
+        typeof cause.port === 'number'
+      ) {
+        const { address, port } = cause
         throw new YSweetError({ code: 'ServerRefused', address, port, url })
       } else {
-        throw new YSweetError({ code: 'Unknown', message: error.toString() })
+        throw new YSweetError({ code: 'Unknown', message: String(error) })
       }
     }
 

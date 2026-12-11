@@ -36,13 +36,13 @@ export class DocumentManager {
     //     not handle changing the protocol of a URL well.
     //     see: https://nodejs.org/api/url.html#urlprotocol
     const url = `${protocol}//${parsedUrl.host}${parsedUrl.pathname}`
-    let baseUrl = url.replace(/\/$/, '') // Remove trailing slash
+    const baseUrl = url.replace(/\/$/, '') // Remove trailing slash
 
     this.client = new HttpClient(baseUrl, token)
   }
 
   public async checkStore(): Promise<CheckStoreResult> {
-    return await (await this.client.request('check_store', 'POST', {})).json()
+    return (await (await this.client.request('check_store', 'POST', {})).json()) as CheckStoreResult
   }
 
   /**

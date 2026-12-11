@@ -1,10 +1,11 @@
-import { ChildProcess, execSync, spawn } from 'child_process'
+import type { ChildProcess } from 'child_process'
+import { execSync, spawn } from 'child_process'
 import { rmSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
 
 export const CRATE_BASE = join(dirname(__filename), '..', '..', 'crates')
 
-type S3Config = {
+interface S3Config {
   aws_access_key_id: string
   aws_secret_key: string
   aws_region: string
@@ -13,7 +14,7 @@ type S3Config = {
   bucket_prefix: string
 }
 
-export type ServerConfiguration = {
+export interface ServerConfiguration {
   useAuth: boolean
   s3?: S3Config
 }
@@ -33,14 +34,14 @@ export class Server {
   process: ChildProcess
   port: number
   dataDir: string
-  reject?: (reason?: any) => void
+  reject?: (reason?: unknown) => void
   serverToken?: string
-  finished: boolean = false
+  finished = false
   outFileBase: string
 
   static generateAuth(yServeBase: string) {
     const result = execSync('cargo run -- gen-auth --json', { cwd: yServeBase })
-    return JSON.parse(result.toString())
+    return JSON.parse(result.toString()) as { server_token: string; private_key: string }
   }
 
   constructor(configuration: ServerConfiguration) {
@@ -67,8 +68,9 @@ export class Server {
       cwd: CRATE_BASE,
     })
 
-    let command = `target/debug/y-sweet serve --port ${this.port} ${this.dataDir} --prod`
-    if (configuration.useAuth) {
+    const binary = join(process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'y-sweet')
+    let command = `${binary} serve --port ${this.port} ${this.dataDir} --prod`
+    if (auth) {
       command += ` --auth=${auth.private_key}`
     }
 
@@ -103,7 +105,7 @@ export class Server {
         await fetch(`http://127.0.0.1:${this.port}`)
         console.log('Server started.')
         return
-      } catch (e) {
+      } catch {
         await new Promise((resolve, reject) => {
           this.reject = reject
           setTimeout(resolve, 1_000)
@@ -119,7 +121,16 @@ export class Server {
 
   cleanup() {
     this.finished = true
-    process.kill(-this.process.pid!)
+    if (this.process.pid !== undefined) {
+      try {
+        process.kill(-this.process.pid)
+      } catch (error) {
+        // A startup failure may have already stopped the process group.
+        if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
+          throw error
+        }
+      }
+    }
     rmSync(this.dataDir, { recursive: true, force: true })
   }
 }

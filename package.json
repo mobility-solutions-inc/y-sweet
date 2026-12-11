@@ -17,7 +17,17 @@
     "clean": "npm run clean -w js-pkg/sdk -w js-pkg/client -w js-pkg/react",
     "postinstall": "npm run build",
     "build": "npm run build -w js-pkg/sdk -w js-pkg/client -w js-pkg/react",
-    "format": "npm run format -w js-pkg/sdk -w js-pkg/client -w js-pkg/react"
+    "format": "prettier --write \"{js-pkg,examples,debugger,tests}/**/*.{js,jsx,mjs,cjs,ts,tsx}\" \"tooling/**/*.json\" .oxlintrc.json",
+    "check": "npm run check:js && npm run check:python && npm run check:rust",
+    "check:js": "npm run build && npm run format:check && npm run lint && npm run typecheck && npm run test:unit",
+    "check:python": "make -C python check",
+    "check:rust": "cargo clippy --locked --all-features --manifest-path crates/Cargo.toml && cargo fmt --all --manifest-path crates/Cargo.toml -- --check && cargo fmt --all --manifest-path crates/y-sweet-worker/Cargo.toml -- --check",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "format:check": "prettier --check \"{js-pkg,examples,debugger,tests}/**/*.{js,jsx,mjs,cjs,ts,tsx}\" \"tooling/**/*.json\" .oxlintrc.json",
+    "test:unit": "npm run test -w examples/nextjs -- --runInBand",
+    "test": "npm run test:unit && npm run test -w tests && make -C python test"
   },
   "license": "MIT",
   "dependencies": {
@@ -28,5 +38,10 @@
   },
   "engines": {
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
+  "devDependencies": {
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "prettier": "3.10.2"
   }
 }

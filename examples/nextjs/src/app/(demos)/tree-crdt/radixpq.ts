@@ -1,5 +1,5 @@
 export class RadixPriorityQueueBuilder<T> {
-  entries: Array<Array<T>> = []
+  entries: T[][] = []
 
   addEntry(priority: number, entry: T) {
     if (!this.entries[priority]) {
@@ -14,9 +14,9 @@ export class RadixPriorityQueueBuilder<T> {
 }
 
 export class RadixPriorityQueue<T> {
-  entriesReversed: Array<Array<T>> = []
+  entriesReversed: T[][] = []
 
-  constructor(entries: Array<Array<T>> = []) {
+  constructor(entries: T[][] = []) {
     this.entriesReversed = entries.reverse()
   }
 
@@ -26,7 +26,7 @@ export class RadixPriorityQueue<T> {
 }
 
 export class RadixPriorityQueueIterator<T> {
-  private iter: IterableIterator<[number, Array<T>]>
+  private iter: IterableIterator<[number, T[]]>
   private subIter: IterableIterator<[number, T]> | null
 
   constructor(private queue: RadixPriorityQueue<T>) {

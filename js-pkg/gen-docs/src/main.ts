@@ -5,7 +5,7 @@ import crypto from 'crypto'
 
 async function generateDocumentationForProject(
   basePath: string,
-  entryPoints: Array<string>,
+  entryPoints: string[],
 ): Promise<string> {
   const tempFileName = path.join(os.tmpdir(), crypto.randomBytes(16).toString('hex') + '.json')
   const app = await Application.bootstrap({
