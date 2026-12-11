@@ -8,7 +8,7 @@ const CORS_HEADERS = {
   'access-control-allow-headers': 'content-type',
 }
 
-export async function OPTIONS(request: Request) {
+export function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS_HEADERS })
 }
 
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   // In a production app, you'd want to validate that the user is authenticated
   // and has access to the given doc.
 
-  const { docId } = await request.json()
+  const { docId } = (await request.json()) as { docId?: string }
   const clientToken = await getOrCreateDocAndToken(CONNECTION_STRING, docId)
   return NextResponse.json(clientToken, { headers: CORS_HEADERS })
 }

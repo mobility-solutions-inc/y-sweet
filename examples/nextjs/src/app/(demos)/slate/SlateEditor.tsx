@@ -15,7 +15,7 @@ export function SlateEditor() {
   const awareness = useAwareness()
 
   const sharedType = useMemo(() => {
-    return yDoc.get('content', Y.XmlText) as Y.XmlText
+    return yDoc.get('content', Y.XmlText)
   }, [yDoc])
 
   useEffect(() => {

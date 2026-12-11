@@ -53,30 +53,30 @@ export class YSweetError extends Error {
    * @see {@link https://nextjs.org/docs/app/api-reference/file-conventions/error#errormessage| Next.js docs}
    */
   static fromMessage(messageString: string): YSweetError {
-    let match = messageString.match(/^(.*?): (.*)$/)
+    let match = /^(.*?): (.*)$/.exec(messageString)
     if (!match) {
       return new YSweetError({ code: 'Unknown', message: messageString })
     }
 
-    let [, code, message] = match
+    const [, code, message] = match
 
     if (code === 'ServerRefused') {
-      match = message.match(/^Server at (.*?):(\d+) refused connection. URL: (.*)$/)
+      match = /^Server at (.*?):(\d+) refused connection. URL: (.*)$/.exec(message)
       if (!match) {
         return new YSweetError({ code: 'Unknown', message: messageString })
       }
 
-      let [, address, port, url] = match
+      const [, address, port, url] = match
       return new YSweetError({ code, address, port: parseInt(port), url })
     }
 
     if (code === 'ServerError') {
-      match = message.match(/^Server responded with (\d+) (.*). URL: (.*)$/)
+      match = /^Server responded with (\d+) (.*). URL: (.*)$/.exec(message)
       if (!match) {
         return new YSweetError({ code: 'Unknown', message: messageString })
       }
 
-      let [, status, statusText, url] = match
+      const [, status, statusText, url] = match
       return new YSweetError({ code, status: parseInt(status), message: statusText, url })
     }
 

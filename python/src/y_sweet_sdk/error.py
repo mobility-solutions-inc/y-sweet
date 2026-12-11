@@ -1,21 +1,28 @@
-from typing import Dict, Union
+"""Errors returned by the Y-Sweet server."""
 
 
 class YSweetError(Exception):
-    def __init__(self, cause: Dict[str, Union[str, int]]):
+    """An error response from a Y-Sweet server."""
+
+    def __init__(self, cause: dict[str, str | int]) -> None:
+        """Preserve the server error and format its message."""
         self.cause = cause
         super().__init__(self.get_message(cause))
 
     @staticmethod
-    def get_message(payload: Dict[str, Union[str, int]]) -> str:
+    def get_message(payload: dict[str, str | int]) -> str:
+        """Describe a server error payload.
+
+        Returns:
+            A human-readable error message.
+        """
         code = payload["code"]
         if code == "ServerRefused":
             return f"Server refused connection. URL: {payload['url']}"
-        elif code == "ServerError":
+        if code == "ServerError":
             return f"Server responded with {payload['status']} {payload['message']}. URL: {payload['url']}"
-        elif code == "NoAuthProvided":
+        if code == "NoAuthProvided":
             return "No auth provided"
-        elif code == "InvalidAuthProvided":
+        if code == "InvalidAuthProvided":
             return "Invalid auth provided"
-        else:
-            return payload["message"]
+        return str(payload["message"])

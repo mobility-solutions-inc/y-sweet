@@ -3,8 +3,8 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react'
 import { Editor } from '@monaco-editor/react'
 import { MonacoBinding } from 'y-monaco'
-import { useYDoc, useAwareness, useYjsProvider } from '@y-sweet/react'
-import { editor } from 'monaco-editor'
+import { useYDoc, useAwareness } from '@y-sweet/react'
+import type { editor } from 'monaco-editor'
 import Header from '@/components/Header'
 
 export function CodeEditor() {
@@ -18,7 +18,7 @@ export function CodeEditor() {
 
     const binding = new MonacoBinding(
       sharedText,
-      editorRef.getModel() as editor.ITextModel,
+      editorRef.getModel()!,
       new Set([editorRef]),
       awareness,
     )

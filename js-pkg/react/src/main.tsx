@@ -2,12 +2,11 @@
 
 import {
   YSweetProvider,
-  YSweetProviderParams,
   createYjsProvider,
   EVENT_LOCAL_CHANGES,
   EVENT_CONNECTION_STATUS,
 } from '@y-sweet/client'
-import type { AuthEndpoint, YSweetStatus } from '@y-sweet/client'
+import type { AuthEndpoint, YSweetStatus, YSweetProviderParams } from '@y-sweet/client'
 import type { ClientToken } from '@y-sweet/sdk'
 import type { ReactNode } from 'react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
@@ -15,14 +14,14 @@ import type { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 export { createYjsProvider, YSweetProvider, type YSweetProviderParams, type AuthEndpoint }
 
-type YjsContextType = {
+interface YjsContextType {
   doc: Y.Doc
   provider: YSweetProvider
 }
 
 const YjsContext = createContext<YjsContextType | null>(null)
 
-type YDocOptions = {
+interface YDocOptions {
   /**
    * @deprecated since 0.6.0 and not used. Pass `showDebuggerLink={false}` to `YDocProvider` as a prop instead.
    */
@@ -37,6 +36,7 @@ type YDocOptions = {
 export function useYDoc(options?: YDocOptions): Y.Doc {
   const yjsCtx = useContext(YjsContext)
 
+  // oxlint-disable-next-line typescript/no-deprecated -- Warn callers of the legacy option.
   if (options?.hideDebuggerLink) {
     console.warn(
       'The `hideDebuggerLink` option is deprecated and no longer used. Pass `showDebuggerLink={false}` to `YDocProvider` as a prop instead.',
@@ -60,7 +60,8 @@ export function useYSweetDebugUrl(): string {
     throw new Error('Yjs hooks must be used within a YDocProvider')
   }
 
-  return yjsCtx.provider.debugUrl || ''
+  // oxlint-disable-next-line typescript/no-deprecated -- Preserve this legacy debugger hook.
+  return yjsCtx.provider.debugUrl ?? ''
 }
 
 /**
@@ -139,7 +140,7 @@ export function useAwareness(): Awareness {
 /**
  * Options for the {@link usePresence} hook.
  */
-type UsePresenceOptions = {
+interface UsePresenceOptions {
   /** Whether the presence object should include the local client.
    * Defaults to `false`.
    */
@@ -151,11 +152,11 @@ type UsePresenceOptions = {
  *
  * @returns A setter function for the local presence object.
  */
-export function usePresenceSetter<T extends Record<string, any>>(): (presence: T) => void {
+export function usePresenceSetter<T extends object>(): (presence: T) => void {
   const awareness = useAwareness()
 
   const setLocalPresence = useCallback(
-    (localState: any) => {
+    (localState: T) => {
       if (awareness) {
         awareness.setLocalState(localState)
       }
@@ -167,23 +168,21 @@ export function usePresenceSetter<T extends Record<string, any>>(): (presence: T
 }
 
 /** React hook that returns other users’ presence values as a `Map<number, any>`. */
-export function usePresence<T extends Record<string, any>>(
-  options?: UsePresenceOptions,
-): Map<number, T> {
+export function usePresence<T extends object>(options?: UsePresenceOptions): Map<number, T> {
   const awareness = useAwareness()
   const [presence, setPresence] = useState<Map<number, T>>(new Map())
 
-  const includeSelf = options?.includeSelf || false
+  const includeSelf = options?.includeSelf ?? false
 
   useEffect(() => {
     if (awareness) {
       const callback = () => {
-        const map = new Map()
+        const map = new Map<number, T>()
         awareness.getStates().forEach((state, clientID) => {
           if (!includeSelf && clientID === awareness.clientID) return
 
           if (Object.keys(state).length > 0) {
-            map.set(clientID, state)
+            map.set(clientID, state as T)
           }
         })
 
@@ -194,7 +193,7 @@ export function usePresence<T extends Record<string, any>>(
         awareness.off('change', callback)
       }
     }
-  }, [awareness])
+  }, [awareness, includeSelf])
 
   return presence
 }
@@ -202,7 +201,7 @@ export function usePresence<T extends Record<string, any>>(
 /**
  * Props to the {@link YDocProvider} component.
  */
-export type YDocProviderProps = {
+export interface YDocProviderProps {
   /** The children to render. */
   children: ReactNode
 
@@ -256,13 +255,22 @@ export function YDocProvider(props: YDocProviderProps) {
       warnOnClose: props.warnOnClose,
     })
 
+    // The provider is an external resource created after mount and disposed on cleanup.
+    // oxlint-disable-next-line react/set-state-in-effect
     setCtx({ doc, provider })
 
     return () => {
       provider.destroy()
       doc.destroy()
     }
-  }, [docId])
+  }, [
+    docId,
+    authEndpoint,
+    initialClientToken,
+    props.offlineSupport,
+    props.showDebuggerLink,
+    props.warnOnClose,
+  ])
 
   useEffect(() => {
     if (props.setQueryParam) {
@@ -297,7 +305,7 @@ export type ObserverKind = 'deep' | 'shallow' | 'none'
  *
  * @see {@link ObserverKind}
  */
-export type ObjectOptions = {
+export interface ObjectOptions {
   observe?: ObserverKind
 }
 
@@ -320,7 +328,7 @@ export type ObjectOptions = {
 export function useMap<T>(name?: string, objectOptions?: ObjectOptions): Y.Map<T> {
   const doc = useYDoc()
   const map = useMemo(() => doc.getMap<T>(name), [doc, name])
-  useObserve(map, objectOptions?.observe || 'deep')
+  useObserve(map, objectOptions?.observe ?? 'deep')
 
   return map
 }
@@ -344,7 +352,7 @@ export function useMap<T>(name?: string, objectOptions?: ObjectOptions): Y.Map<T
 export function useArray<T>(name?: string, objectOptions?: ObjectOptions): Y.Array<T> {
   const doc = useYDoc()
   const array = useMemo(() => doc.getArray<T>(name), [doc, name])
-  useObserve(array, objectOptions?.observe || 'deep')
+  useObserve(array, objectOptions?.observe ?? 'deep')
 
   return array
 }
@@ -367,7 +375,7 @@ export function useArray<T>(name?: string, objectOptions?: ObjectOptions): Y.Arr
 export function useText(name?: string, observerKind?: ObjectOptions): Y.Text {
   const doc = useYDoc()
   const text = useMemo(() => doc.getText(name), [doc, name])
-  useObserve(text, observerKind?.observe || 'deep')
+  useObserve(text, observerKind?.observe ?? 'deep')
 
   return text
 }
@@ -382,7 +390,7 @@ export function useText(name?: string, observerKind?: ObjectOptions): Y.Text {
  * @param object The Yjs object to observe.
  * @param kind The kind of observation to perform.
  */
-export function useObserve(object: Y.AbstractType<any>, kind: ObserverKind) {
+export function useObserve<T>(object: Y.AbstractType<T>, kind: ObserverKind) {
   const redraw = useRedraw()
 
   useEffect(() => {

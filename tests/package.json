@@ -5,7 +5,9 @@
   "description": "Integration tests for Y-sweet.",
   "scripts": {
     "test": "rm -rf ./out && vitest run",
-    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,md}\""
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,md}\"",
+    "lint": "oxlint .",
+    "typecheck": "tsc --noEmit"
   },
   "license": "MIT",
   "devDependencies": {

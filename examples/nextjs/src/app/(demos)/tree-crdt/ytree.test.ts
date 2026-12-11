@@ -1,14 +1,14 @@
 import { ROOT_ID, buildTree } from './ytree'
 
 test('build empty tree', () => {
-  let [tree, maxClock] = buildTree({})
+  const [tree, maxClock] = buildTree({})
   expect(maxClock).toBe(0)
   expect(tree.size).toBe(1)
   expect(tree.get(ROOT_ID)).toEqual({ parent: null, children: new Set() })
 })
 
 test('build tree with one node', () => {
-  let [tree, maxClock] = buildTree({
+  const [tree, maxClock] = buildTree({
     abc123: {
       parent: { [ROOT_ID]: 1 },
     },
@@ -20,7 +20,7 @@ test('build tree with one node', () => {
 })
 
 test('build simple multi-node tree', () => {
-  let [tree, maxClock] = buildTree({
+  const [tree, maxClock] = buildTree({
     child1: {
       parent: { [ROOT_ID]: 1 },
     },
@@ -42,7 +42,7 @@ test('build simple multi-node tree', () => {
 test('simple conflict', () => {
   // Tree with two non-root nodes. The highest priority parent of both nodes is each other.
 
-  let [tree, maxClock] = buildTree({
+  const [tree, maxClock] = buildTree({
     child1: {
       parent: { [ROOT_ID]: 2, child2: 3 },
     },
@@ -60,7 +60,7 @@ test('simple conflict', () => {
 })
 
 test('complex conflict', () => {
-  let tree = {
+  const tree = {
     p0va1: {
       parent: { __root: 1, bwyl7: 4 },
     },
@@ -75,7 +75,7 @@ test('complex conflict', () => {
     bopjo: { parent: { bwyl7: 12 } },
   }
 
-  let [structure, maxClock] = buildTree(tree)
+  const [structure, maxClock] = buildTree(tree)
   expect(structure.size).toBe(7)
   expect(maxClock).toBe(12)
 })

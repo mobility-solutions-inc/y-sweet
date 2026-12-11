@@ -1,7 +1,8 @@
 'use client'
 
 import { YDocProvider } from '@y-sweet/react'
-import { ClientToken, decodeClientToken } from '@y-sweet/sdk'
+import type { ClientToken } from '@y-sweet/sdk'
+import { decodeClientToken } from '@y-sweet/sdk'
 import { useEffect, useState } from 'react'
 import { Debugger } from './debugger'
 
@@ -36,7 +37,7 @@ function DebuggerWrapper({ clientToken }: { clientToken: ClientToken }) {
   return (
     <YDocProvider
       docId={clientToken.docId}
-      authEndpoint={async () => clientToken}
+      authEndpoint={() => Promise.resolve(clientToken)}
       showDebuggerLink={false}
     >
       <Debugger />

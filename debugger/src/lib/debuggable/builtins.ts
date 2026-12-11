@@ -1,7 +1,7 @@
-import { Debuggable, DebuggableEntry, EntityType } from '.'
+import type { Debuggable, DebuggableEntry, EntityType } from '.'
 
-export function debuggableJsValue(value: any): Debuggable {
-  if (typeof value === 'object') {
+export function debuggableJsValue(value: unknown): Debuggable {
+  if (value !== null && typeof value === 'object') {
     if (Array.isArray(value)) {
       return new JsList(value)
     } else {
@@ -13,7 +13,7 @@ export function debuggableJsValue(value: any): Debuggable {
 }
 
 export class Scalar implements Debuggable {
-  constructor(private readonly _value: any) {}
+  constructor(private readonly _value: unknown) {}
 
   type(): EntityType {
     return 'scalar'
@@ -23,7 +23,7 @@ export class Scalar implements Debuggable {
     return []
   }
 
-  value(): any {
+  value(): unknown {
     return this._value
   }
 
@@ -32,12 +32,14 @@ export class Scalar implements Debuggable {
   }
 
   listen(): () => void {
-    return () => {}
+    return () => {
+      /* empty */
+    }
   }
 }
 
 export class JsList implements Debuggable {
-  constructor(private readonly _value: any[]) {}
+  constructor(private readonly _value: unknown[]) {}
 
   type(): EntityType {
     return 'list'
@@ -47,7 +49,7 @@ export class JsList implements Debuggable {
     return this._value.map((value, index) => ({ key: index, value: debuggableJsValue(value) }))
   }
 
-  value(): any {
+  value(): unknown {
     return null
   }
 
@@ -56,7 +58,9 @@ export class JsList implements Debuggable {
   }
 
   listen(): () => void {
-    return () => {}
+    return () => {
+      /* empty */
+    }
   }
 }
 
@@ -73,7 +77,7 @@ export class JsObject implements Debuggable {
       .map(([key, value]) => ({ key, value: debuggableJsValue(value) }))
   }
 
-  value(): any {
+  value(): unknown {
     return null
   }
 
@@ -82,6 +86,8 @@ export class JsObject implements Debuggable {
   }
 
   listen(): () => void {
-    return () => {}
+    return () => {
+      /* empty */
+    }
   }
 }

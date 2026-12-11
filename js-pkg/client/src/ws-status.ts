@@ -1,12 +1,11 @@
 /** Status API compatibility with y-websocket */
 
+import type { YSweetProvider, YSweetStatus } from './provider'
 import {
   EVENT_CONNECTION_STATUS,
   STATUS_CONNECTED,
   STATUS_CONNECTING,
   STATUS_HANDSHAKING,
-  YSweetProvider,
-  YSweetStatus,
 } from './provider'
 
 export const EVENT_STATUS = 'status'

@@ -1,11 +1,13 @@
 'use client'
 
 import { OrbitControls } from '@react-three/drei'
-import { Canvas, ThreeEvent, useFrame } from '@react-three/fiber'
+import type { ThreeEvent } from '@react-three/fiber'
+import { Canvas, useFrame } from '@react-three/fiber'
 import { Compact } from '@uiw/react-color'
 import { usePresence, useMap, usePresenceSetter } from '@y-sweet/react'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { Vector3, Vector3Tuple } from 'three'
+import type { Vector3Tuple, Camera } from 'three'
+import { Vector3 } from 'three'
 import Header from '@/components/Header'
 
 const DIM = 15
@@ -13,7 +15,7 @@ const TRANSITION_RATE = 0.08
 
 interface Voxel {
   position: Vector3Tuple
-  color: any
+  color: string | number
   opacity: number
 }
 
@@ -96,7 +98,7 @@ function Voxel(props: { voxel: Voxel; name?: string }) {
   )
 }
 
-function getPosition(event: ThreeEvent<PointerEvent>): Vector3Tuple | null {
+function getPosition(event: ThreeEvent<PointerEvent | MouseEvent>): Vector3Tuple | null {
   if (event.intersections.length === 0) return null
 
   const { face, point } = event.intersections[0]
@@ -122,7 +124,7 @@ function VoxelSet(props: VoxelSetProps) {
   )
 }
 
-type PresenceVoxel = {
+interface PresenceVoxel {
   position: [number, number, number] | null
   color: string
 }
@@ -152,7 +154,7 @@ export function VoxelEditor() {
   const [color, setColor] = useState('#D33115')
 
   const positionHasBeenSet = useRef(false)
-  const setInitialCameraPosition = (controls: any) => {
+  const setInitialCameraPosition = (controls: { object: Camera } | null) => {
     if (controls && !positionHasBeenSet.current) {
       controls.object.position.set(0, DIM, DIM)
       positionHasBeenSet.current = true
@@ -190,7 +192,7 @@ export function VoxelEditor() {
         return
       }
 
-      const position = getPosition(event as any)
+      const position = getPosition(event)
       if (position) {
         voxels.set(position.join(':'), { color, position, opacity: 1 })
       }
@@ -200,7 +202,7 @@ export function VoxelEditor() {
     [color, voxels],
   )
 
-  let voxelArray: Record<string, Voxel> = voxels.toJSON()
+  const voxelArray: Record<string, Voxel> = voxels.toJSON()
 
   return (
     <>

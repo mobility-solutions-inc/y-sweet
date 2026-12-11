@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ChildProcess, spawn } from 'child_process'
+import type { ChildProcess } from 'child_process'
+import { spawn } from 'child_process'
 import { dirname, join } from 'path'
-import { ClientToken, DocConnection } from '@y-sweet/sdk'
+import type { ClientToken } from '@y-sweet/sdk'
+import { DocConnection } from '@y-sweet/sdk'
 import * as Y from 'yjs'
 
 const CRATE_BASE = join(dirname(__filename), '..', '..', 'crates')
@@ -13,7 +15,7 @@ let SERVER: DocServer
 class DocServer {
   private port: number
   private process: ChildProcess
-  private reject?: (reason?: any) => void
+  private reject?: (reason?: unknown) => void
 
   constructor() {
     this.port = Math.floor(Math.random() * 10000) + 10000
@@ -49,7 +51,7 @@ class DocServer {
         await fetch(`http://127.0.0.1:${this.port}`)
         console.log('Server started.')
         return
-      } catch (e) {
+      } catch {
         await new Promise((resolve, reject) => {
           this.reject = reject
           setTimeout(resolve, 1_000)
@@ -87,7 +89,7 @@ afterAll(() => {
 })
 
 test('get doc as update', async () => {
-  let connection = SERVER.connection()
+  const connection = SERVER.connection()
 
   await connection.getAsUpdate()
 })

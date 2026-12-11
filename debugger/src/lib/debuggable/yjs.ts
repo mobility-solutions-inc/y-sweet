@@ -1,17 +1,17 @@
 import * as Y from 'yjs'
 import { JsList, JsObject, Scalar, debuggableJsValue } from './builtins'
-import { Debuggable, DebuggableEntry, EntityType } from '.'
+import type { Debuggable, DebuggableEntry, EntityType } from '.'
 
-export function debuggableYjsItem(item: Y.Item): Debuggable {
+export function debuggableYjsItem(item: unknown): Debuggable {
   if (item instanceof Y.Map) {
     return new DebuggableYjsMap(item)
   }
 
-  if (item.content instanceof Y.ContentAny) {
+  if (item instanceof Y.Item && item.content instanceof Y.ContentAny) {
     return debuggableJsValue(item.content.arr[0])
   }
 
-  if (item.content instanceof Y.ContentType) {
+  if (item instanceof Y.Item && item.content instanceof Y.ContentType) {
     if (item.content.type instanceof Y.Map) {
       return new DebuggableYjsMap(item.content.type)
     } else {
@@ -27,7 +27,7 @@ export function debuggableYjsItem(item: Y.Item): Debuggable {
     return new JsList(item)
   }
 
-  if (typeof item === 'object') {
+  if (item !== null && typeof item === 'object') {
     return new JsObject(item)
   }
 
@@ -36,7 +36,7 @@ export function debuggableYjsItem(item: Y.Item): Debuggable {
 }
 
 export class DebuggableYjsMap implements Debuggable {
-  constructor(private readonly _item: Y.Map<any>) {}
+  constructor(private readonly _item: Y.Map<unknown>) {}
 
   type(): EntityType {
     return 'object'
@@ -53,7 +53,7 @@ export class DebuggableYjsMap implements Debuggable {
       .map(([key, value]) => ({ key, value: debuggableYjsItem(value) }))
   }
 
-  value(): any {
+  value(): unknown {
     return null
   }
 
@@ -71,7 +71,7 @@ export class DebuggableYjsMap implements Debuggable {
 }
 
 export class DebuggableYjsArray implements Debuggable {
-  constructor(private readonly _array: Y.Array<any>) {}
+  constructor(private readonly _array: Y.Array<unknown>) {}
 
   type(): EntityType {
     return 'list'
@@ -85,7 +85,7 @@ export class DebuggableYjsArray implements Debuggable {
     return this._array.map((value, index) => ({ key: index, value: debuggableYjsItem(value) }))
   }
 
-  value(): any {
+  value(): unknown {
     return null
   }
 
@@ -102,11 +102,9 @@ export class DebuggableYjsArray implements Debuggable {
   }
 }
 
-type QuillDeltaEntry = {
+interface QuillDeltaEntry {
   insert: string
-  attributes?: {
-    [key: string]: any
-  }
+  attributes?: Record<string, unknown>
 }
 
 export class DebuggableYjsText implements Debuggable {
@@ -121,11 +119,11 @@ export class DebuggableYjsText implements Debuggable {
   }
 
   entries(): DebuggableEntry[] {
-    const delta: QuillDeltaEntry[] = this._text.toDelta()
+    const delta = this._text.toDelta() as QuillDeltaEntry[]
     return delta.map((value, index) => ({ key: index, value: debuggableJsValue(value) }))
   }
 
-  value(): any {
+  value(): unknown {
     return this._text.toDelta()
   }
 

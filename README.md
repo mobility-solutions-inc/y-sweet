@@ -37,6 +37,29 @@ npx create-y-sweet-app@latest
 
 For more information, check out our [documentation](https://docs.jamsocket.com/y-sweet).
 
+## Development checks
+
+Install the JavaScript dependencies with `npm ci` and the Python development
+environment with `uv sync --project python --locked --dev`.
+
+- `npm run check` runs the JavaScript, Python, and Rust checks.
+- `npm run check:js` builds the shared libraries, checks Prettier formatting,
+  runs type-aware Oxlint and TypeScript, and runs the example unit tests.
+- `npm run lint:fix` applies Oxlint fixes; `npm run format` applies Prettier formatting.
+- `make -C python check` checks the uv lockfile, Ruff lint and formatting, and Pyrefly types.
+- `make -C python format` applies Ruff lint fixes and formatting.
+- `npm test` runs the JavaScript unit and integration tests and Python integration tests.
+
+Oxlint and Pyrefly use the same versions and strict rules as `ontra-repo`, adapted
+to this repository's npm workspaces and supported Python 3.12 syntax. TypeScript
+receives type-aware linting; JavaScript receives syntax and correctness checks.
+The app-generator framework templates and the independently installed
+`local-first-landscape` package are outside the root lint/typecheck projects.
+The templates are still included in the formatting check.
+
+CI runs `npm run check:js` and `make -C python check`, alongside the existing
+Rust checks and integration tests.
+
 ## Docs
 
 - [API docs](https://docs.jamsocket.com/y-sweet)

@@ -1,5 +1,5 @@
-import { Debuggable, DebuggableEntry, EntityType } from '.'
-import { Awareness } from 'y-protocols/awareness'
+import type { Debuggable, DebuggableEntry, EntityType } from '.'
+import type { Awareness } from 'y-protocols/awareness'
 import { debuggableJsValue } from './builtins'
 
 export class DebuggableAwareness implements Debuggable {
@@ -20,7 +20,7 @@ export class DebuggableAwareness implements Debuggable {
     }))
   }
 
-  value(): any {
+  value(): unknown {
     return null
   }
 

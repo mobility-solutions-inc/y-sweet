@@ -1,10 +1,12 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { LayoutNode, NodeBox, Point } from './tree_layout'
-import { ROOT_ID, YTree, YTreeNode } from './ytree'
+import { useEffect, useState } from 'react'
+import type { LayoutNode, Point } from './tree_layout'
+import { NodeBox } from './tree_layout'
+import type { YTreeNode } from './ytree'
+import { ROOT_ID, YTree } from './ytree'
 import { useMap } from '@y-sweet/react'
-import * as Y from 'yjs'
+import type * as Y from 'yjs'
 import Paragraph from '@/components/Paragraph'
 import { Link } from '@/components/Link'
 import Header from '@/components/Header'
@@ -34,31 +36,31 @@ function useDragHelper(callback: (origin: LayoutNode, target: LayoutNode) => voi
 }
 
 function Arrow(props: { origin: Point; target: Point; offset?: number; animate: boolean }) {
-  let length = Math.sqrt(
+  const length = Math.sqrt(
     (props.target.x - props.origin.x) ** 2 + (props.target.y - props.origin.y) ** 2,
   )
 
-  if (length < (props.target.radius || 0)) {
+  if (length < (props.target.radius ?? 0)) {
     return null
   }
 
-  let shrunkLength = 1 - (length - (props.target.radius || 0) - 2) / length
+  const shrunkLength = 1 - (length - (props.target.radius ?? 0) - 2) / length
 
-  let target = {
+  const target = {
     x: props.target.x - (props.target.x - props.origin.x) * shrunkLength,
     y: props.target.y - (props.target.y - props.origin.y) * shrunkLength,
   }
-  let origin = props.origin
+  const origin = props.origin
 
-  let path = `M ${origin.x} ${origin.y} L ${target.x} ${target.y}`
+  const path = `M ${origin.x} ${origin.y} L ${target.x} ${target.y}`
 
-  let vector = [(origin.x - target.x) / length, (origin.y - target.y) / length]
-  let perp = [-vector[1], vector[0]]
+  const vector = [(origin.x - target.x) / length, (origin.y - target.y) / length]
+  const perp = [-vector[1], vector[0]]
 
-  let arrowLength = 10
-  let arrowWidth = 5
+  const arrowLength = 10
+  const arrowWidth = 5
 
-  let points = [
+  const points = [
     [target.x, target.y],
     [
       target.x + arrowLength * vector[0] + arrowWidth * perp[0],
@@ -70,7 +72,7 @@ function Arrow(props: { origin: Point; target: Point; offset?: number; animate: 
     ],
   ]
 
-  let arrowPath = `M ${points[0][0]} ${points[0][1]} L ${points[1][0]} ${points[1][1]} L ${points[2][0]} ${points[2][1]} Z`
+  const arrowPath = `M ${points[0][0]} ${points[0][1]} L ${points[1][0]} ${points[1][1]} L ${points[2][0]} ${points[2][1]} Z`
 
   return (
     <g>
@@ -97,10 +99,7 @@ function Tree(props: { root: YTreeNode }) {
 
   const [mousePosition, setMousePosition] = useState<Point | null>(null)
 
-  let nodes = useMemo(
-    () => new NodeBox(props.root).getChildren(),
-    [props.root, props.root.tree.structure],
-  )
+  const nodes = new NodeBox(props.root).getChildren()
   const height = 600
   const width = 600
   const xScale = (x: number) => x * width
@@ -129,9 +128,9 @@ function Tree(props: { root: YTreeNode }) {
       onMouseUp={mouseUp}
       onMouseMove={(e) => {
         if (e.buttons === 1) {
-          let rect = e.currentTarget.getBoundingClientRect()
-          let x = e.clientX - rect.left
-          let y = e.clientY - rect.top
+          const rect = e.currentTarget.getBoundingClientRect()
+          const x = e.clientX - rect.left
+          const y = e.clientY - rect.top
 
           setMousePosition({ x, y })
         }
@@ -194,14 +193,14 @@ function Tree(props: { root: YTreeNode }) {
 export function TreeView() {
   const [tree, setTree] = useState<YTreeNode | null>(null)
   const [_, bumpTreeVersion] = useState(0)
-  const treeMap = useMap<Y.Map<any>>('tree')
+  const treeMap = useMap<Y.Map<unknown>>('tree')
 
   useEffect(() => {
-    let tree = new YTree(treeMap)
+    const tree = new YTree(treeMap)
     tree.setOnChange(() => {
       bumpTreeVersion((v) => v + 1)
     })
-    let root = tree.root()
+    const root = tree.root()
 
     // The tree wraps a Y.Map, so it can only be built once the map is available.
     // eslint-disable-next-line react-hooks/set-state-in-effect

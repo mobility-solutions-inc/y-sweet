@@ -38,14 +38,14 @@ async function downloadFile(url, filePath) {
 }
 
 exports.getBinary = async () => {
-  let bindir = path.normalize(path.join(__dirname, '..', 'bin'))
+  const bindir = path.normalize(path.join(__dirname, '..', 'bin'))
   fs.mkdirSync(bindir, { recursive: true })
 
-  let binpath = path.join(bindir, 'y-sweet')
+  const binpath = path.join(bindir, 'y-sweet')
 
   if (fs.existsSync(binpath)) return binpath
 
-  let url = binaryUrl(VERSION, process.platform, process.arch)
+  const url = binaryUrl(VERSION, process.platform, process.arch)
   await downloadFile(url, binpath)
 
   return binpath

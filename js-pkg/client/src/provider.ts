@@ -1,17 +1,15 @@
-import { encodeClientToken, type ClientToken } from '@y-sweet/sdk'
+import { encodeClientToken } from '@y-sweet/sdk'
+import type { ClientToken } from '@y-sweet/sdk'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
-import * as Y from 'yjs'
+import type * as Y from 'yjs'
 import { Sleeper } from './sleeper'
-import {
-  EVENT_CONNECTION_CLOSE,
-  EVENT_CONNECTION_ERROR,
-  WebSocketCompatLayer,
-  YWebsocketEvent,
-} from './ws-status'
-import { createIndexedDBProvider, IndexedDBProvider } from './indexeddb'
+import type { YWebSocketStatus } from './ws-status'
+import { EVENT_CONNECTION_CLOSE, EVENT_CONNECTION_ERROR, WebSocketCompatLayer } from './ws-status'
+import type { IndexedDBProvider } from './indexeddb'
+import { createIndexedDBProvider } from './indexeddb'
 
 const MESSAGE_SYNC = 0
 const MESSAGE_QUERY_AWARENESS = 3
@@ -38,7 +36,15 @@ const MAX_TIMEOUT_WITHOUT_RECEIVING_HEARTBEAT = 3_000
 export const EVENT_LOCAL_CHANGES = 'local-changes'
 export const EVENT_CONNECTION_STATUS = 'connection-status'
 
-type YSweetEvent = typeof EVENT_LOCAL_CHANGES | typeof EVENT_CONNECTION_STATUS
+interface ProviderEventMap {
+  'local-changes': boolean
+  'connection-status': YSweetStatus
+  'connection-close': CloseEvent
+  'connection-error': Event
+  status: { status: YWebSocketStatus }
+  sync: boolean
+  synced: boolean
+}
 
 /** The provider is offline because it has not been asked to connect or has been disconnected by the application. */
 export const STATUS_OFFLINE = 'offline'
@@ -62,7 +68,7 @@ export type YSweetStatus =
   | typeof STATUS_ERROR
   | typeof STATUS_HANDSHAKING
 
-type WebSocketPolyfillType = {
+interface WebSocketPolyfillType {
   new (url: string | URL): WebSocket
   prototype: WebSocket
   readonly CLOSED: number
@@ -73,7 +79,7 @@ type WebSocketPolyfillType = {
 
 export type AuthEndpoint = string | (() => Promise<ClientToken>)
 
-export type YSweetProviderParams = {
+export interface YSweetProviderParams {
   /** Whether to connect to the websocket on creation (otherwise use `connect()`) */
   connect?: boolean
 
@@ -125,7 +131,7 @@ async function getClientToken(authEndpoint: AuthEndpoint, docId: string): Promis
     throw new Error(`Failed to get client token: ${res.status} ${res.statusText}`)
   }
 
-  const clientToken = await res.json()
+  const clientToken = (await res.json()) as ClientToken
   validateClientToken(clientToken, docId)
 
   return clientToken
@@ -143,13 +149,13 @@ export class YSweetProvider {
 
   private websocket: WebSocket | null = null
   private WebSocketPolyfill: WebSocketPolyfillType
-  private listeners: Map<YSweetEvent | YWebsocketEvent, Set<EventListener>> = new Map()
+  private listeners = new Map<keyof ProviderEventMap, Set<(data: never) => void>>()
 
-  private localVersion: number = 0
-  private ackedVersion: number = -1
+  private localVersion = 0
+  private ackedVersion = -1
 
   /** Whether we are currently in the process of connecting. */
-  private isConnecting: boolean = false
+  private isConnecting = false
 
   private heartbeatHandle: ReturnType<typeof setTimeout> | null = null
   private connectionTimeoutHandle: ReturnType<typeof setTimeout> | null = null
@@ -159,7 +165,7 @@ export class YSweetProvider {
 
   private indexedDBProvider: IndexedDBProvider | null = null
 
-  private retries: number = 0
+  private retries = 0
 
   /**
    * Older versions of the Y-Sweet server did not support the sync message, and would ignore it.
@@ -170,10 +176,14 @@ export class YSweetProvider {
    * use a simple approach: until we receive the first sync message back, we assume the server
    * is an older version for the purpose of the heartbeat logic.
    */
-  private receivedAtLeastOneSyncResponse: boolean = false
+  private receivedAtLeastOneSyncResponse = false
 
   /** @deprecated */
   get debugUrl() {
+    return this.getDebugUrl()
+  }
+
+  private getDebugUrl() {
     if (!this.clientToken) return null
 
     const payload = encodeClientToken(this.clientToken)
@@ -198,7 +208,7 @@ export class YSweetProvider {
 
     this.awareness = extraOptions.awareness ?? new awarenessProtocol.Awareness(doc)
     this.awareness.on('update', this.handleAwarenessUpdate.bind(this))
-    this.WebSocketPolyfill = extraOptions.WebSocketPolyfill || WebSocket
+    this.WebSocketPolyfill = extraOptions.WebSocketPolyfill ?? WebSocket
 
     this.handleBeforeUnload = this.handleBeforeUnload.bind(this)
     this.online = this.online.bind(this)
@@ -212,7 +222,7 @@ export class YSweetProvider {
     }
 
     if (extraOptions.offlineSupport === true && typeof indexedDB !== 'undefined') {
-      ;(async () => {
+      void (async () => {
         this.indexedDBProvider = await createIndexedDBProvider(doc, docId)
       })()
     }
@@ -220,7 +230,7 @@ export class YSweetProvider {
     doc.on('update', this.update.bind(this))
 
     if (extraOptions.connect !== false) {
-      this.connect()
+      void this.connect()
     }
   }
 
@@ -282,7 +292,7 @@ export class YSweetProvider {
       if (this.websocket) {
         this.websocket.close()
         this.setStatus(STATUS_ERROR)
-        this.connect()
+        void this.connect()
       }
       this.connectionTimeoutHandle = null
     }, MAX_TIMEOUT_WITHOUT_RECEIVING_HEARTBEAT)
@@ -297,7 +307,7 @@ export class YSweetProvider {
   private incrementLocalVersion() {
     // We need to increment the local version before we emit, so that event
     // listeners see the right hasLocalChanges value.
-    let emit = !this.hasLocalChanges
+    const emit = !this.hasLocalChanges
     this.localVersion += 1
 
     if (emit) {
@@ -311,7 +321,7 @@ export class YSweetProvider {
 
     // We need to increment the local version before we emit, so that event
     // listeners see the right hasLocalChanges value.
-    let emit = this.hasLocalChanges && version === this.localVersion
+    const emit = this.hasLocalChanges && version === this.localVersion
     this.ackedVersion = version
 
     if (emit) {
@@ -372,9 +382,7 @@ export class YSweetProvider {
   }
 
   private async ensureClientToken(): Promise<ClientToken> {
-    if (this.clientToken === null) {
-      this.clientToken = await getClientToken(this.authEndpoint, this.docId)
-    }
+    this.clientToken ??= await getClientToken(this.authEndpoint, this.docId)
     return this.clientToken
   }
 
@@ -389,8 +397,8 @@ export class YSweetProvider {
       return Promise.resolve(false)
     }
 
-    let promise = new Promise<boolean>((resolve) => {
-      let statusListener = (event: YSweetStatus) => {
+    const promise = new Promise<boolean>((resolve) => {
+      const statusListener = (event: YSweetStatus) => {
         if (event === STATUS_CONNECTED) {
           this.off(EVENT_CONNECTION_STATUS, statusListener)
           resolve(true)
@@ -405,7 +413,7 @@ export class YSweetProvider {
       this.on(EVENT_CONNECTION_STATUS, statusListener)
     })
 
-    let url = this.generateUrl(clientToken)
+    const url = this.generateUrl(clientToken)
     this.setStatus(STATUS_CONNECTING)
     const websocket = new (this.WebSocketPolyfill || WebSocket)(url)
     this.bindWebsocket(websocket)
@@ -422,7 +430,7 @@ export class YSweetProvider {
     this.isConnecting = true
     this.setStatus(STATUS_CONNECTING)
 
-    const lastDebugUrl = this.debugUrl
+    const lastDebugUrl = this.getDebugUrl()
 
     connecting: while (![STATUS_OFFLINE, STATUS_CONNECTED].includes(this.status)) {
       this.setStatus(STATUS_CONNECTING)
@@ -439,7 +447,7 @@ export class YSweetProvider {
         }
 
         this.setStatus(STATUS_ERROR)
-        let timeout =
+        const timeout =
           DELAY_MS_BEFORE_RETRY_TOKEN_REFRESH *
           Math.min(MAX_BACKOFF_COEFFICIENT, Math.pow(BACKOFF_BASE, this.retries))
         this.retries += 1
@@ -458,7 +466,7 @@ export class YSweetProvider {
           break connecting
         }
 
-        let timeout =
+        const timeout =
           DELAY_MS_BEFORE_RECONNECT *
           Math.min(MAX_BACKOFF_COEFFICIENT, Math.pow(BACKOFF_BASE, this.retries))
         this.retries += 1
@@ -472,9 +480,9 @@ export class YSweetProvider {
 
     this.isConnecting = false
 
-    if (this.showDebuggerLink && lastDebugUrl !== this.debugUrl) {
+    if (this.showDebuggerLink && lastDebugUrl !== this.getDebugUrl()) {
       console.log(
-        `%cOpen this in Y-Sweet Debugger ⮕ ${this.debugUrl}`,
+        `%cOpen this in Y-Sweet Debugger ⮕ ${this.getDebugUrl()}`,
         'font-size: 1.5em; display: block; padding: 10px;',
       )
       console.log(
@@ -588,11 +596,11 @@ export class YSweetProvider {
     this.receivedAtLeastOneSyncResponse = false
   }
 
-  private receiveMessage(event: MessageEvent) {
+  private receiveMessage(event: MessageEvent<ArrayBuffer>) {
     this.clearConnectionTimeout()
     this.resetHeartbeat()
 
-    let message: Uint8Array = new Uint8Array(event.data)
+    const message: Uint8Array = new Uint8Array(event.data)
     const decoder = decoding.createDecoder(message)
     const messageType = decoding.readVarUint(decoder)
     switch (messageType) {
@@ -605,12 +613,13 @@ export class YSweetProvider {
       case MESSAGE_QUERY_AWARENESS:
         this.queryAwareness()
         break
-      case MESSAGE_SYNC_STATUS:
-        let lastSyncBytes = decoding.readVarUint8Array(decoder)
-        let d2 = decoding.createDecoder(lastSyncBytes)
-        let ackedVersion = decoding.readVarUint(d2)
+      case MESSAGE_SYNC_STATUS: {
+        const lastSyncBytes = decoding.readVarUint8Array(decoder)
+        const d2 = decoding.createDecoder(lastSyncBytes)
+        const ackedVersion = decoding.readVarUint(d2)
         this.updateAckedVersion(ackedVersion)
         break
+      }
       default:
         break
     }
@@ -624,7 +633,7 @@ export class YSweetProvider {
     // A close caused by disconnect()/destroy() must not trigger a reconnect.
     if (this.status !== STATUS_OFFLINE) {
       this.setStatus(STATUS_ERROR)
-      this.connect()
+      void this.connect()
     }
 
     // Remove all awareness states except for our own.
@@ -648,19 +657,21 @@ export class YSweetProvider {
     }
 
     this.setStatus(STATUS_ERROR)
-    this.connect()
+    void this.connect()
   }
 
-  public emit(eventName: YSweetEvent | YWebsocketEvent, data: any = null): void {
-    const listeners = this.listeners.get(eventName) || new Set()
+  public emit<K extends keyof ProviderEventMap>(eventName: K, data: ProviderEventMap[K]): void {
+    const listeners = (this.listeners.get(eventName) ?? new Set()) as Set<
+      (data: ProviderEventMap[K]) => void
+    >
     for (const listener of listeners) {
       listener(data)
     }
   }
 
   private handleAwarenessUpdate(
-    { added, updated, removed }: { added: Array<any>; updated: Array<any>; removed: Array<any> },
-    _origin: any,
+    { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
+    _origin: unknown,
   ) {
     const changedClients = added.concat(updated).concat(removed)
     const encoder = encoding.createEncoder()
@@ -690,16 +701,16 @@ export class YSweetProvider {
     }
   }
 
-  private _on(
-    type: YSweetEvent | YWebsocketEvent,
-    listener: (d: any) => void,
+  private _on<K extends keyof ProviderEventMap>(
+    type: K,
+    listener: (d: ProviderEventMap[K]) => void,
     once?: boolean,
   ): void {
     if (!this.listeners.has(type)) {
       this.listeners.set(type, new Set())
     }
     if (once) {
-      let listenerOnce = (d: any) => {
+      const listenerOnce = (d: ProviderEventMap[K]) => {
         listener(d)
         this.listeners.get(type)?.delete(listenerOnce)
       }
@@ -709,15 +720,24 @@ export class YSweetProvider {
     }
   }
 
-  public on(type: YSweetEvent | YWebsocketEvent, listener: (d: any) => void): void {
+  public on<K extends keyof ProviderEventMap>(
+    type: K,
+    listener: (d: ProviderEventMap[K]) => void,
+  ): void {
     this._on(type, listener)
   }
 
-  public once(type: YSweetEvent | YWebsocketEvent, listener: (d: any) => void): void {
+  public once<K extends keyof ProviderEventMap>(
+    type: K,
+    listener: (d: ProviderEventMap[K]) => void,
+  ): void {
     this._on(type, listener, true)
   }
 
-  public off(type: YSweetEvent | YWebsocketEvent, listener: (d: any) => void): void {
+  public off<K extends keyof ProviderEventMap>(
+    type: K,
+    listener: (d: ProviderEventMap[K]) => void,
+  ): void {
     const listeners = this.listeners.get(type)
     if (listeners) {
       listeners.delete(listener)

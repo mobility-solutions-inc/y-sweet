@@ -6,10 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
+    "lint": "oxlint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,md}\"",
     "test": "tsc && jest --detectOpenHandles --forceExit",
-    "y-sweet": "y-sweet serve"
+    "y-sweet": "y-sweet serve",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@blocknote/core": "^0.57.0",
@@ -61,8 +62,6 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "eslint": "10.16.0",
-    "eslint-config-next": "16.5.0",
     "jest": "30.5.2",
     "prettier": "3.10.2",
     "prettier-plugin-tailwindcss": "0.8.1",

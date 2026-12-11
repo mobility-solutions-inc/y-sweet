@@ -1,4 +1,5 @@
-import React, { PropsWithChildren } from 'react'
+import type { PropsWithChildren } from 'react'
+import React from 'react'
 
 function cn(...args: unknown[]) {
   return args.filter(Boolean).join(' ')
@@ -8,7 +9,6 @@ interface BaseProps {
   className?: string
   [key: string]: unknown
 }
-type OrNull<T> = T | null
 
 export const Button = ({
   className,

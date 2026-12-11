@@ -40,17 +40,17 @@ export function ColorGrid() {
             <tr key={i}>
               {Array.from({ length: GRID_SIZE }, (x, j) => {
                 const key = `${i},${j}`
-                const item = items!.get(key)
+                const item = items.get(key)
                 return (
                   <td key={key}>
                     <div
                       className={`${CELL_SIZE_CLASSES} cursor-pointer`}
-                      style={{ backgroundColor: item || DEFAULT_COLOR }}
+                      style={{ backgroundColor: item ?? DEFAULT_COLOR }}
                       onClick={() => {
                         if (color === null) {
-                          items!.delete(key)
+                          items.delete(key)
                         } else {
-                          items!.set(key, color)
+                          items.set(key, color)
                         }
                       }}
                     ></div>

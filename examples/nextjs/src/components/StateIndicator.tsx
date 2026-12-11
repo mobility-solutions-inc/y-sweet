@@ -4,11 +4,11 @@ import { STATUS_CONNECTED } from '@y-sweet/client'
 import { useConnectionStatus, useHasLocalChanges } from '@y-sweet/react'
 
 export default function StateIndicator() {
-  let connectionStatus = useConnectionStatus()
-  let hasLocalChanges = useHasLocalChanges()
+  const connectionStatus = useConnectionStatus()
+  const hasLocalChanges = useHasLocalChanges()
 
-  let statusColor = connectionStatus === STATUS_CONNECTED ? 'bg-green-500' : 'bg-red-500'
-  let syncedColor = hasLocalChanges ? 'bg-red-500' : 'bg-green-500'
+  const statusColor = connectionStatus === STATUS_CONNECTED ? 'bg-green-500' : 'bg-red-500'
+  const syncedColor = hasLocalChanges ? 'bg-red-500' : 'bg-green-500'
 
   return (
     <div className="mb-4">

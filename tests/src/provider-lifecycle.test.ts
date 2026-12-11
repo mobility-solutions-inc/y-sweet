@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { createYjsProvider, YSweetProvider } from '@y-sweet/react'
-import { WebSocketServer } from 'ws'
-import { AddressInfo } from 'net'
+import type { YSweetProvider } from '@y-sweet/react'
+import { createYjsProvider } from '@y-sweet/react'
+import { WebSocket, WebSocketServer } from 'ws'
+import type { AddressInfo } from 'net'
 import * as Y from 'yjs'
 
 /**
@@ -63,18 +64,22 @@ function makeProvider(doc: Y.Doc = new Y.Doc()): YSweetProvider {
   const provider = createYjsProvider(
     doc,
     docId,
-    async () => ({
-      url: `ws://127.0.0.1:${port}/doc/ws`,
-      baseUrl: `http://127.0.0.1:${port}`,
-      docId,
-    }),
-    { WebSocketPolyfill: require('ws'), showDebuggerLink: false },
+    () =>
+      Promise.resolve({
+        url: `ws://127.0.0.1:${port}/doc/ws`,
+        baseUrl: `http://127.0.0.1:${port}`,
+        docId,
+      }),
+    {
+      WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket,
+      showDebuggerLink: false,
+    },
   )
   providers.push(provider)
   return provider
 }
 
-async function waitFor(condition: () => boolean, timeoutMillis: number = 2_000) {
+async function waitFor(condition: () => boolean, timeoutMillis = 2_000) {
   const deadline = Date.now() + timeoutMillis
   while (!condition()) {
     if (Date.now() > deadline) {
@@ -142,7 +147,7 @@ describe('provider lifecycle', () => {
 
     provider.disconnect()
     await sleep(100)
-    provider.connect()
+    void provider.connect()
 
     await waitFor(() => connectionCount === 2)
     await waitFor(() => provider.status === 'handshaking')

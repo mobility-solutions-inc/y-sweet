@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react'
 import * as Y from 'yjs'
 import Header from '@/components/Header'
 
-type ToDoItem = {
+interface ToDoItem {
   text: string
   done: boolean
 }
@@ -13,7 +13,7 @@ type ToDoItem = {
 export function ToDoInput(props: { onItem: (text: string) => void }) {
   const [text, setText] = useState('')
   const onSubmit = useCallback(
-    (e: React.FormEvent) => {
+    (e: React.SyntheticEvent<HTMLFormElement>) => {
       e.preventDefault()
       props.onItem(text)
       setText('')
@@ -50,8 +50,8 @@ export function ToDoInput(props: { onItem: (text: string) => void }) {
   )
 }
 
-type ToDoItemProps = {
-  item: Y.Map<any>
+interface ToDoItemProps {
+  item: Y.Map<ToDoItem[keyof ToDoItem]>
 }
 
 export function ToDoItem({ item }: ToDoItemProps) {
@@ -65,12 +65,12 @@ export function ToDoItem({ item }: ToDoItemProps) {
         <input
           type="checkbox"
           className="w-6 h-6 cursor-pointer"
-          checked={item.get('done')}
+          checked={item.get('done') === true}
           onChange={clickCallback}
         />
         <input
           className="bg-transparent p-1 rounded-sm text-pink-950 text-lg focus:bg-white"
-          value={item.get('text')}
+          value={String(item.get('text') ?? '')}
           onChange={(e) => item.set('text', e.target.value)}
         />
       </label>
@@ -79,14 +79,14 @@ export function ToDoItem({ item }: ToDoItemProps) {
 }
 
 export function ToDoList() {
-  const items = useArray<Y.Map<any>>('todolist')
+  const items = useArray<Y.Map<ToDoItem[keyof ToDoItem]>>('todolist')
 
   const pushItem = useCallback(
     (text: string) => {
-      let item = new Y.Map([
+      const item = new Y.Map<ToDoItem[keyof ToDoItem]>([
         ['text', text],
         ['done', false],
-      ] as [string, any][])
+      ])
 
       items?.push([item])
     },

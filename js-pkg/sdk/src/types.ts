@@ -1,7 +1,7 @@
 /**
  * Schema of object returned after a successful document creation.
  */
-export type DocCreationResult = {
+export interface DocCreationResult {
   /** A unique identifier for the created document. */
   docId: string
 }
@@ -13,7 +13,7 @@ export type DocCreationResult = {
  * should obtain this value by calling {@link DocumentManager.getClientToken},
  * and then pass it to the client.
  */
-export type ClientToken = {
+export interface ClientToken {
   /** The bare URL of the WebSocket endpoint to connect to. The `doc` string will be appended to this. */
   url: string
 
@@ -34,7 +34,7 @@ export type CheckStoreResult = { ok: true } | { ok: false; error: string }
 
 export type Authorization = 'full' | 'read-only'
 
-export type AuthDocRequest = {
+export interface AuthDocRequest {
   /** The authorization level to use for the document. Defaults to 'full'. */
   authorization?: Authorization
 

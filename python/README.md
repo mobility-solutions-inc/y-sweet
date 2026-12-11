@@ -74,6 +74,10 @@ uv run pytest
 
 This runs the `pytest` command in the virtual environment.
 
-### Formatting
+### Code quality
 
-Run `uv run ruff format` to format before committing changes.
+Run `make check` to check the lockfile, Ruff lint and formatting, and Pyrefly types
+for the SDK, tests, and repository TLS test scripts. Pyrefly requires annotated
+parameters and return values and checks for unused ignores.
+
+Run `make format` to apply Ruff lint fixes and formatting before committing changes.

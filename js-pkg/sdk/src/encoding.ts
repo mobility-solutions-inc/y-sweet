@@ -1,4 +1,4 @@
-import { ClientToken } from './types'
+import type { ClientToken } from './types'
 
 function stringToBase64(input: string) {
   if (typeof window !== 'undefined' && window.btoa) {
@@ -37,5 +37,5 @@ export function decodeClientToken(token: string): ClientToken {
     base64 += '='
   }
   const jsonString = base64ToString(base64)
-  return JSON.parse(jsonString)
+  return JSON.parse(jsonString) as ClientToken
 }
