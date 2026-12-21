@@ -23,7 +23,7 @@ const YjsContext = createContext<YjsContextType | null>(null)
 
 interface YDocOptions {
   /**
-   * @deprecated since 0.6.0 and not used. Pass `showDebuggerLink={false}` to `YDocProvider` as a prop instead.
+   * @deprecated since 0.6.0 and not used. The debugger link is hidden unless `YDocProvider` has the `showDebuggerLink` prop.
    */
   hideDebuggerLink?: boolean
 }
@@ -39,7 +39,7 @@ export function useYDoc(options?: YDocOptions): Y.Doc {
   // oxlint-disable-next-line typescript/no-deprecated -- Warn callers of the legacy option.
   if (options?.hideDebuggerLink) {
     console.warn(
-      'The `hideDebuggerLink` option is deprecated and no longer used. Pass `showDebuggerLink={false}` to `YDocProvider` as a prop instead.',
+      'The `hideDebuggerLink` option is deprecated and no longer used. The debugger link is hidden unless `YDocProvider` has the `showDebuggerLink` prop.',
     )
   }
 
@@ -219,7 +219,10 @@ export interface YDocProviderProps {
    * will be set to the doc id provided. */
   setQueryParam?: string
 
-  /** Whether to show the debugger link. Defaults to true. */
+  /**
+   * Whether to log a link to the Y-Sweet debugger in the console. The link contains the client
+   * token, which gives access to the document. Defaults to `false`.
+   */
   showDebuggerLink?: boolean
 
   /**
