@@ -25,35 +25,45 @@ All examples are open source and live in this repository, within [/examples](htt
 
 Here’s how access control works in y-sweet:
 
-- Your server (i.e. your Next.js server component) connects to y-sweet using an API key and asks for a client token for a specific document.
-- Your server then passes that client token to the client, often as props to a client-side React component.
-- Your client then connects to y-sweet using the client token.
+- Your client asks your server for a client token for a specific document.
+- Your server checks that the user may open that document, uses this SDK to get a client token from y-sweet, and returns it to the client.
+- Your client then connects to y-sweet using the client token. If the token stops working, for example because it expired, the client asks your server for a new one.
 
 The client token contains all the information needed for the client to connect to a y-sweet document, so the client doesn’t need any configuration.
-But you _do_ need to tell your server how to talk to y-sweet, by passing a **server token**.
+But you _do_ need to tell your server how to talk to y-sweet, by passing a **connection string**.
 
-A server token combines a URL and a secret key. It can be represented either as a JSON object with `url` and `token` as keys, or as a JSONified string
-of the same. This makes it easy to store the server token in a secret store, and pass it to your server code as an environment variable.
+A connection string combines a URL and a secret server token, like `yss://<server token>@y-sweet.example.com`. It starts with `yss://` if your y-sweet server uses HTTPS, and `ys://` if it doesn’t.
+In production, keep it in a secret store, and pass it to your server code as an environment variable.
 
+For development, `npx y-sweet@latest serve` runs a local server and prints its connection string. By default that’s `ys://127.0.0.1:8080`, with no server token.
 
-``` tsx filename="Home.tsx"
+For example, a Next.js page can give the client a [Server Function](https://react.dev/reference/rsc/server-functions) to call when it needs a token:
+
+``` tsx filename="app/page.tsx"
 import { YDocProvider } from '@y-sweet/react'
-import { getOrCreateDocAndToken } from '@y-sweet/sdk'
+import { DocumentManager } from '@y-sweet/sdk'
+import { App } from './App'
 
-type HomeProps = {
-  searchParams: Record<string, string>
-}
+// Without CONNECTION_STRING, use a local y-sweet server.
+const manager = new DocumentManager(process.env.CONNECTION_STRING || 'ys://127.0.0.1:8080')
 
-export default async function Home({ searchParams }: HomeProps) {
-    // Point to a local or production y-sweet server.
-    const connectionString = "ys://localhost:8080"
+export default function Home() {
+  const docId = 'my-doc-id'
 
-    const clientToken = await getOrCreateDocAndToken(connectionString, searchParams.doc)
+  async function getClientToken() {
+    'use server'
+    // In production, check here that the user is allowed to open this doc.
+    return await manager.getOrCreateDocAndToken(docId)
+  }
 
-    return (
-        <YDocProvider clientToken={clientToken} setQueryParam="doc">
-            // Call your collaborative interface here
-        </YDocProvider>
-    )
+  return (
+    <YDocProvider docId={docId} authEndpoint={getClientToken}>
+      <App />
+    </YDocProvider>
+  )
 }
 ```
+
+`App` is your own client component. It can use the hooks from [`@y-sweet/react`](https://www.npmjs.com/package/@y-sweet/react), which you also need to install for this example.
+
+`authEndpoint` can also be a URL on your server. The client sends it a `POST` request with a JSON body like `{ "docId": "my-doc-id" }`, and expects the client token back as JSON.
