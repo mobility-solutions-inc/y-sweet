@@ -2,8 +2,9 @@ import { YDocProvider } from '@y-sweet/react'
 import { randomId } from '@/lib/utils'
 import { CodeEditor } from './CodeEditor'
 
-export default function Home({ searchParams }: { searchParams: { doc: string } }) {
-  const docId = searchParams.doc ?? randomId()
+export default async function Home({ searchParams }: { searchParams: Promise<{ doc?: string }> }) {
+  const { doc } = await searchParams
+  const docId = doc ?? randomId()
   return (
     <YDocProvider docId={docId} setQueryParam="doc" authEndpoint="/api/auth" offlineSupport={true}>
       <CodeEditor />
