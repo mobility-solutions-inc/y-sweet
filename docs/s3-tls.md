@@ -1,10 +1,15 @@
 # Native S3 TLS
 
 The native S3 store explicitly uses rustls's AWS-LC provider with
-`prefer-post-quantum`. It offers **X25519MLKEM768 first**, followed by X25519,
-P-256 and P-384. The hybrid group combines classical X25519 with ML-KEM-768.
+`prefer-post-quantum`. It offers **X25519MLKEM768 first**, followed by P-384,
+X25519 and P-256. The hybrid group combines classical X25519 with ML-KEM-768.
 TLS 1.2 and classical TLS 1.3 remain available for S3-compatible endpoints.
 This is a preference, not a requirement that every endpoint negotiate PQ TLS.
+
+Since rustls 0.23.49, the first connection to an endpoint sends key shares for
+X25519MLKEM768 and P-384 (previously X25519). A TLS 1.3 endpoint that supports
+neither, such as one limited to X25519 or P-256, needs an extra round trip
+(HelloRetryRequest) on that connection.
 
 The client keeps the same Mozilla/WebPKI trust anchors and standard certificate,
 hostname and handshake signature verification. It does not install or rely on a
@@ -14,8 +19,8 @@ not claim PQ TLS for workers or browsers.
 
 ## Dependency behavior checked
 
-The locked native versions are reqwest 0.13.5, rustls 0.23.48 and aws-lc-rs
-1.19.0. Reqwest's `rustls` feature enables its own AWS-LC provider and verifies
+The locked native versions are reqwest 0.13.5, rustls 0.23.49 and aws-lc-rs
+1.20.0. Reqwest's `rustls` feature enables its own AWS-LC provider and verifies
 against the platform's roots through rustls-platform-verifier. Its
 `rustls-no-provider` feature avoids both, but reqwest then requires a
 process-wide provider. Merely adding a rustls dependency with AWS-LC features is
@@ -29,8 +34,9 @@ Primary references checked for this implementation:
 
 - [Reqwest 0.13.5 feature definitions](https://docs.rs/crate/reqwest/0.13.5/source/Cargo.toml.orig)
 - [Reqwest 0.13.5 provider selection and preconfigured TLS](https://github.com/seanmonstar/reqwest/blob/v0.13.5/src/async_impl/client.rs)
-- [Rustls 0.23.48 features](https://docs.rs/rustls/0.23.48/rustls/#crate-features)
-- [Rustls 0.23.48 AWS-LC group ordering](https://github.com/rustls/rustls/blob/v/0.23.48/rustls/src/crypto/aws_lc_rs/mod.rs)
+- [Rustls 0.23.49 features](https://docs.rs/rustls/0.23.49/rustls/#crate-features)
+- [Rustls 0.23.49 AWS-LC group ordering](https://github.com/rustls/rustls/blob/v/0.23.49/rustls/src/crypto/aws_lc_rs/mod.rs)
+- [Rustls 0.23.49 key share change](https://github.com/rustls/rustls/releases/tag/v%2F0.23.49)
 - [AWS S3 hybrid PQ TLS guidance](https://docs.aws.amazon.com/AmazonS3/latest/userguide/pqtls-how-to.html)
 
 Lockfiles can retain optional or other-target packages such as ring; the
