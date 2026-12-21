@@ -184,7 +184,7 @@ jobs:
         mv macos-binary-arm64/y-sweet.gz y-sweet-macos-arm64.gz &&
         mv linux-binary-arm64/y-sweet.gz y-sweet-linux-arm64.gz
     - name: Release
-      uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+      uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
       with:
         name: ${{ github.event.inputs.version }}
         draft: true

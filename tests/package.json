@@ -12,11 +12,11 @@
   "license": "MIT",
   "devDependencies": {
     "@types/ws": "8.18.2",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2",
-    "ws": "8.23.1",
+    "ws": "8.23.4",
     "yjs": "13.6.33"
   },
   "dependencies": {

@@ -29,7 +29,7 @@ export class RadixPriorityQueueIterator<T> {
   private iter: IterableIterator<[number, T[]]>
   private subIter: IterableIterator<[number, T]> | null
 
-  constructor(private queue: RadixPriorityQueue<T>) {
+  constructor(queue: RadixPriorityQueue<T>) {
     this.iter = queue.entriesReversed.entries()
     this.subIter = null
   }

@@ -17,7 +17,7 @@
     "yjs": "^13.6.7"
   },
   "devDependencies": {
-    "prettier": "3.10.2",
-    "vite": "8.4.1"
+    "prettier": "3.10.3",
+    "vite": "8.4.4"
   }
 }

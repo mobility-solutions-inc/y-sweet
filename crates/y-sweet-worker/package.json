@@ -6,6 +6,6 @@
 		"dev": "wrangler dev --persist-to ./data --port 8080"
 	},
 	"devDependencies": {
-		"wrangler": "4.171.0"
+		"wrangler": "4.176.0"
 	}
 }
