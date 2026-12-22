@@ -51,6 +51,7 @@ enum ServSubcommand {
         #[clap(long, env = "Y_SWEET_URL_PREFIX")]
         url_prefix: Option<Url>,
 
+        /// Hide the connection string from the log, and error details from clients.
         #[clap(long)]
         prod: bool,
 
@@ -159,6 +160,31 @@ fn get_store_from_opts(store_path: &str) -> Result<Box<dyn Store>> {
     }
 }
 
+/// Waits until the server is told to stop, by Ctrl+C or by the SIGTERM that Docker, Kubernetes and
+/// systemd send.
+async fn shutdown_signal() {
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {
+            tracing::info!("Received Ctrl+C, shutting down.");
+        },
+        _ = async {
+            #[cfg(unix)]
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(mut signal) => signal.recv().await,
+                Err(e) => {
+                    tracing::error!("Failed to install SIGTERM handler: {}", e);
+                    std::future::pending::<Option<()>>().await
+                }
+            }
+
+            #[cfg(not(unix))]
+            std::future::pending::<Option<()>>().await
+        } => {
+            tracing::info!("Received SIGTERM, shutting down.");
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let opts = Opts::parse();
@@ -232,11 +258,7 @@ async fn main() -> Result<()> {
 
             tracing::info!("Listening on ws://{}", addr);
 
-            tokio::signal::ctrl_c()
-                .await
-                .expect("Failed to install CTRL+C signal handler");
-
-            tracing::info!("Shutting down.");
+            shutdown_signal().await;
             token.cancel();
 
             handle.await?;
@@ -339,34 +361,16 @@ async fn main() -> Result<()> {
             let listener = TcpListener::bind(addr).await?;
             let addr = listener.local_addr()?;
 
-            tokio::spawn(async move {
-                server.serve_doc(listener, false).await.unwrap();
+            let handle = tokio::spawn(async move {
+                server.serve_doc(listener, true).await.unwrap();
             });
 
             tracing::info!("Listening on http://{}", addr);
 
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {
-                    tracing::info!("Received Ctrl+C, shutting down.");
-                },
-                _ = async {
-                    #[cfg(unix)]
-                    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-                        Ok(mut signal) => signal.recv().await,
-                        Err(e) => {
-                            tracing::error!("Failed to install SIGTERM handler: {}", e);
-                            std::future::pending::<Option<()>>().await
-                        }
-                    }
-
-                    #[cfg(not(unix))]
-                    std::future::pending::<Option<()>>().await
-                } => {
-                    tracing::info!("Received SIGTERM, shutting down.");
-                }
-            }
-
+            shutdown_signal().await;
             cancellation_token.cancel();
+
+            handle.await?;
             tracing::info!("Server shut down.");
         }
     }

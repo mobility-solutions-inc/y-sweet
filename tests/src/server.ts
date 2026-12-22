@@ -123,7 +123,8 @@ export class Server {
     this.finished = true
     if (this.process.pid !== undefined) {
       try {
-        process.kill(-this.process.pid)
+        // The data is deleted below, so don't let the server save it first.
+        process.kill(-this.process.pid, 'SIGKILL')
       } catch (error) {
         // A startup failure may have already stopped the process group.
         if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {

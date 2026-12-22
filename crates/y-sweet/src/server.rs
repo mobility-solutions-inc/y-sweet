@@ -54,6 +54,9 @@ const PING_EVERY: Duration = Duration::from_secs(20);
 const PONG_TIMEOUT: Duration = Duration::from_secs(40);
 // How long to wait for a close frame to be sent before giving up on a timed-out connection.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+// How long a shutdown waits for open requests. Docker kills a server that takes longer than 10
+// seconds to stop, so this leaves time to save.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn current_time_epoch_millis() -> u64 {
     let now = std::time::SystemTime::now();
@@ -87,6 +90,7 @@ impl std::fmt::Display for AppError {
 pub struct Server {
     docs: Arc<DashMap<String, DocWithSyncKv>>,
     doc_worker_tracker: TaskTracker,
+    socket_tracker: TaskTracker,
     store: Option<Arc<Box<dyn Store>>>,
     checkpoint_freq: Duration,
     authenticator: Option<Authenticator>,
@@ -114,6 +118,7 @@ impl Server {
         Ok(Self {
             docs: Arc::new(DashMap::new()),
             doc_worker_tracker: TaskTracker::new(),
+            socket_tracker: TaskTracker::new(),
             store: store.map(Arc::new),
             checkpoint_freq,
             authenticator,
@@ -153,7 +158,9 @@ impl Server {
             doc_id,
             self.store.clone(),
             move || {
-                send.try_send(()).unwrap();
+                // This fails for an edit that arrives during a shutdown, after the save loop has
+                // ended. `serve_internal` saves those edits.
+                let _ = send.try_send(());
             },
             self.skip_gc,
         )
@@ -378,6 +385,7 @@ impl Server {
         listener: TcpListener,
         redact_errors: bool,
         routes: Router,
+        shutdown_timeout: Duration,
     ) -> Result<()> {
         let token = self.cancellation_token.clone();
 
@@ -387,18 +395,39 @@ impl Server {
             routes
         };
 
-        app = if redact_errors {
-            app
-        } else {
-            app.layer(middleware::from_fn(Self::redact_error_middleware))
-        };
+        if redact_errors {
+            app = app.layer(middleware::from_fn(Self::redact_error_middleware));
+        }
 
-        axum::serve(listener, app.into_make_service())
-            .with_graceful_shutdown(async move { token.cancelled().await })
-            .await?;
+        let connections = async {
+            axum::serve(listener, app.into_make_service())
+                .with_graceful_shutdown(async move { token.cancelled().await })
+                .await?;
+
+            // Axum has finished every request, but it doesn't wait for sockets.
+            self.socket_tracker.close();
+            self.socket_tracker.wait().await;
+            std::io::Result::Ok(())
+        };
+        let timeout = async {
+            self.cancellation_token.cancelled().await;
+            tokio::time::sleep(shutdown_timeout).await;
+        };
+        tokio::select! {
+            result = connections => result?,
+            _ = timeout => tracing::warn!("Some requests are still open. Shutting down without them."),
+        }
 
         self.doc_worker_tracker.close();
         self.doc_worker_tracker.wait().await;
+
+        // The save loops ended when the shutdown began. Save the edits that arrived after that.
+        let docs: Vec<_> = self.docs.iter().map(|doc| doc.sync_kv()).collect();
+        for sync_kv in docs {
+            if let Err(e) = sync_kv.persist().await {
+                tracing::error!(?e, "Error persisting.");
+            }
+        }
 
         Ok(())
     }
@@ -406,13 +435,15 @@ impl Server {
     pub async fn serve(self, listener: TcpListener, redact_errors: bool) -> Result<()> {
         let s = Arc::new(self);
         let routes = s.routes();
-        s.serve_internal(listener, redact_errors, routes).await
+        s.serve_internal(listener, redact_errors, routes, SHUTDOWN_TIMEOUT)
+            .await
     }
 
     pub async fn serve_doc(self, listener: TcpListener, redact_errors: bool) -> Result<()> {
         let s = Arc::new(self);
         let routes = s.single_doc_routes();
-        s.serve_internal(listener, redact_errors, routes).await
+        s.serve_internal(listener, redact_errors, routes, SHUTDOWN_TIMEOUT)
+            .await
     }
 
     fn verify_doc_token(&self, token: Option<&str>, doc: &str) -> Result<Authorization, AppError> {
@@ -555,8 +586,9 @@ async fn handle_socket_upgrade(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let awareness = dwskv.awareness();
     let cancellation_token = server_state.cancellation_token.clone();
+    let tracker_token = server_state.socket_tracker.token();
 
-    Ok(ws.on_upgrade(move |socket| {
+    Ok(ws.on_upgrade(move |socket| async move {
         handle_socket(
             socket,
             awareness,
@@ -565,6 +597,8 @@ async fn handle_socket_upgrade(
             PING_EVERY,
             PONG_TIMEOUT,
         )
+        .await;
+        drop(tracker_token);
     }))
 }
 
@@ -880,7 +914,14 @@ fn get_authorization_from_plane_header(headers: HeaderMap) -> Result<Authorizati
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::stores::filesystem::FileSystemStore;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+        task::JoinHandle,
+    };
     use y_sweet_core::api_types::Authorization;
+    use yrs::{GetString, ReadTxn, Text, Transact};
 
     #[tokio::test]
     async fn test_auth_doc() {
@@ -995,6 +1036,178 @@ mod test {
         assert_eq!(token.url, expected_url);
         assert_eq!(token.doc_id, doc_id);
         assert!(token.token.is_none());
+    }
+
+    fn temp_dir() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("y-sweet-test-{}", nanoid::nanoid!()))
+    }
+
+    async fn file_server(dir: &std::path::Path, authenticator: Option<Authenticator>) -> Server {
+        Server::new(
+            Some(Box::new(FileSystemStore::new(dir.to_owned()).unwrap())),
+            Duration::from_secs(60),
+            authenticator,
+            None,
+            CancellationToken::new(),
+            true,
+            None,
+            false,
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Serves `server` until its cancellation token is cancelled.
+    async fn spawn_server(
+        server: &Arc<Server>,
+        redact_errors: bool,
+        shutdown_timeout: Duration,
+    ) -> (std::net::SocketAddr, JoinHandle<Result<()>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(server.clone().serve_internal(
+            listener,
+            redact_errors,
+            server.routes(),
+            shutdown_timeout,
+        ));
+        (addr, handle)
+    }
+
+    #[tokio::test]
+    async fn test_redact_errors() {
+        for (redact_errors, expected_body) in [
+            (true, ""),
+            (false, "Something went wrong: No token provided."),
+        ] {
+            let dir = temp_dir();
+            let auth = Authenticator::gen_key().unwrap();
+            let server = Arc::new(file_server(&dir, Some(auth)).await);
+            let (addr, _) = spawn_server(&server, redact_errors, SHUTDOWN_TIMEOUT).await;
+
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            stream
+                .write_all(b"GET /d/doc/as-update HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await.unwrap();
+
+            let (head, body) = response.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with("HTTP/1.1 401 "), "{head}");
+            assert_eq!(body, expected_body);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    fn update_with_text(text: &str) -> Vec<u8> {
+        let doc = yrs::Doc::new();
+        let content = doc.get_or_insert_text("text");
+        content.insert(&mut doc.transact_mut(), 0, text);
+        let update = doc
+            .transact()
+            .encode_state_as_update_v1(&yrs::StateVector::default());
+        update
+    }
+
+    /// The text of a document that a new server loads from `dir`.
+    async fn saved_text(dir: &std::path::Path, doc_id: &str) -> String {
+        let server = file_server(dir, None).await;
+        let doc = server.get_or_create_doc(doc_id).await.unwrap();
+        let awareness = doc.awareness();
+        let awareness = awareness.read().unwrap();
+        let content = awareness.doc.get_or_insert_text("text");
+        let text = content.get_string(&awareness.doc.transact());
+        text
+    }
+
+    /// Starts to upload an edit. Returns once the server is waiting for the edit itself.
+    async fn start_upload(addr: std::net::SocketAddr, doc_id: &str, update: &[u8]) -> TcpStream {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        let head = format!(
+            "POST /d/{doc_id}/update HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+            Expect: 100-continue\r\nContent-Length: {}\r\n\r\n",
+            update.len()
+        );
+        stream.write_all(head.as_bytes()).await.unwrap();
+
+        let expected = b"HTTP/1.1 100 Continue\r\n\r\n";
+        let mut response = vec![0; expected.len()];
+        stream.read_exact(&mut response).await.unwrap();
+        assert_eq!(response, expected);
+        stream
+    }
+
+    #[tokio::test]
+    async fn test_shutdown_saves_an_edit_that_arrives_after_the_save_loop_ended() {
+        let dir = temp_dir();
+        let server = Arc::new(file_server(&dir, None).await);
+        server.load_doc("doc").await.unwrap();
+        let (addr, handle) = spawn_server(&server, true, SHUTDOWN_TIMEOUT).await;
+
+        let update = update_with_text("late");
+        let mut stream = start_upload(addr, "doc", &update).await;
+        server.cancellation_token.cancel();
+        while !server.doc_worker_tracker.is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        stream.write_all(&update).await.unwrap();
+
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
+
+        handle.await.unwrap().unwrap();
+        assert_eq!(saved_text(&dir, "doc").await, "late");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_shutdown_saves_an_edit_from_an_open_socket() {
+        let dir = temp_dir();
+        let server = Arc::new(file_server(&dir, None).await);
+        server.load_doc("doc").await.unwrap();
+        let (addr, handle) = spawn_server(&server, true, SHUTDOWN_TIMEOUT).await;
+
+        let url = format!("ws://{addr}/d/doc/ws/doc");
+        let _client = tokio_tungstenite::connect_async(url).await.unwrap();
+        assert_eq!(server.socket_tracker.len(), 1);
+
+        // This stands in for a socket that is busy with an edit when the shutdown begins.
+        let busy_socket = server.socket_tracker.token();
+        server.cancellation_token.cancel();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!handle.is_finished());
+        let doc = server.get_or_create_doc("doc").await.unwrap();
+        doc.apply_update(&update_with_text("late")).unwrap();
+        drop(doc);
+        drop(busy_socket);
+
+        handle.await.unwrap().unwrap();
+        assert_eq!(saved_text(&dir, "doc").await, "late");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_shutdown_does_not_wait_forever_for_a_request() {
+        let dir = temp_dir();
+        let server = Arc::new(file_server(&dir, None).await);
+        let (addr, handle) = spawn_server(&server, true, Duration::from_millis(100)).await;
+
+        let edit = update_with_text("saved");
+        let doc = server.get_or_create_doc("doc").await.unwrap();
+        doc.apply_update(&edit).unwrap();
+        drop(doc);
+        let _unfinished = start_upload(addr, "doc", &edit).await;
+        server.cancellation_token.cancel();
+
+        tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("The server is still waiting for the request")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved_text(&dir, "doc").await, "saved");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     const TEST_PING_EVERY: Duration = Duration::from_millis(50);

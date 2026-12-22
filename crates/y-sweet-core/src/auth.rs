@@ -373,8 +373,14 @@ impl Authenticator {
     }
 
     pub fn gen_key() -> Result<Authenticator, AuthError> {
-        let key = rand::random::<[u8; 30]>();
-        let key = b64_encode(&key);
+        // A command line reads a value that starts with `-` as an option, so `--auth <key>` would
+        // fail with such a key.
+        let key = loop {
+            let key = b64_encode(&rand::random::<[u8; 30]>());
+            if !key.starts_with('-') {
+                break key;
+            }
+        };
 
         let authenticator = Authenticator::new(&key)?;
         Ok(authenticator)
@@ -384,6 +390,14 @@ impl Authenticator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gen_key_never_starts_with_a_hyphen() {
+        for _ in 0..2_000 {
+            let key = Authenticator::gen_key().unwrap().private_key();
+            assert!(!key.starts_with('-'), "{key}");
+        }
+    }
 
     #[test]
     fn test_flex_b64() {

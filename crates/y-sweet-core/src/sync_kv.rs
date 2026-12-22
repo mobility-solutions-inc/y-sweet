@@ -75,12 +75,21 @@ impl SyncKv {
     }
 
     pub async fn persist(&self) -> Result<(), Box<dyn std::error::Error>> {
-        // Only persist if actually dirty
-        if !self.dirty.load(Ordering::SeqCst) {
+        // Only persist if actually dirty. Clear the flag before taking the snapshot, so that an
+        // edit made while the snapshot is being saved sets it again.
+        if !self.dirty.swap(false, Ordering::SeqCst) {
             tracing::info!("Not persisting, no changes detected");
             return Ok(());
         }
 
+        let result = self.persist_snapshot().await;
+        if result.is_err() {
+            self.dirty.store(true, Ordering::SeqCst);
+        }
+        result
+    }
+
+    async fn persist_snapshot(&self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(store) = &self.store {
             let snapshot = {
                 let data = self.data.lock().unwrap();
@@ -90,7 +99,6 @@ impl SyncKv {
             tracing::info!(size=?snapshot.len(), "Persisting snapshot");
             store.set(&self.key, snapshot).await?;
         }
-        self.dirty.store(false, Ordering::SeqCst);
         Ok(())
     }
 
@@ -220,7 +228,7 @@ impl<'a> KVStore<'a> for SyncKv {
 #[cfg(test)]
 pub(crate) mod test {
     use super::*;
-    use crate::store::Result;
+    use crate::store::{Result, StoreError};
     use async_trait::async_trait;
     use dashmap::DashMap;
     use std::sync::atomic::AtomicUsize;
@@ -229,6 +237,7 @@ pub(crate) mod test {
     #[derive(Default, Clone)]
     pub(crate) struct MemoryStore {
         pub(crate) data: Arc<DashMap<String, Vec<u8>>>,
+        fail: Arc<AtomicBool>,
     }
 
     #[cfg_attr(not(feature = "single-threaded"), async_trait)]
@@ -243,6 +252,11 @@ pub(crate) mod test {
         }
 
         async fn set(&self, key: &str, value: Vec<u8>) -> Result<()> {
+            // Let other tasks run during a save, like a store that saves over a network.
+            tokio::task::yield_now().await;
+            if self.fail.load(Ordering::SeqCst) {
+                return Err(StoreError::ConnectionError("Test failure".to_string()));
+            }
             self.data.insert(key.to_owned(), value);
             Ok(())
         }
@@ -367,5 +381,48 @@ pub(crate) mod test {
 
         // Should not persist when not dirty
         assert!(store.data.is_empty());
+    }
+
+    #[tokio::test]
+    async fn persists_an_edit_made_during_a_save() {
+        let store = MemoryStore::default();
+        let c = CallbackCounter::default();
+        let sync_kv = SyncKv::new(Some(Arc::new(Box::new(store.clone()))), "foo", c.callback())
+            .await
+            .unwrap();
+
+        sync_kv.set(b"first", b"1");
+        let (result, ()) = tokio::join!(sync_kv.persist(), async {
+            assert!(store.data.is_empty(), "The save is already done");
+            sync_kv.set(b"second", b"2");
+        });
+        result.unwrap();
+
+        // The second edit should ask for another save.
+        assert_eq!(c.count(), 2);
+        sync_kv.persist().await.unwrap();
+
+        let sync_kv = SyncKv::new(Some(Arc::new(Box::new(store))), "foo", || ())
+            .await
+            .unwrap();
+        assert_eq!(sync_kv.get(b"first"), Some(b"1".to_vec()));
+        assert_eq!(sync_kv.get(b"second"), Some(b"2".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn persists_again_after_a_failed_save() {
+        let store = MemoryStore::default();
+        let sync_kv = SyncKv::new(Some(Arc::new(Box::new(store.clone()))), "foo", || ())
+            .await
+            .unwrap();
+
+        sync_kv.set(b"foo", b"bar");
+        store.fail.store(true, Ordering::SeqCst);
+        assert!(sync_kv.persist().await.is_err());
+        assert!(store.data.is_empty());
+
+        store.fail.store(false, Ordering::SeqCst);
+        sync_kv.persist().await.unwrap();
+        assert_eq!(store.data.len(), 1);
     }
 }
