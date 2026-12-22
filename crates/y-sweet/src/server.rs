@@ -266,13 +266,13 @@ impl Server {
                     }
 
                     if checkpoints_without_refs >= 2 {
-                        tracing::info!("GCing doc");
-                        if let Some(doc) = docs.get(&doc_id) {
+                        // Only unload a saved document. Otherwise the next request would load an
+                        // old version of it. No request can use the document during this check.
+                        if let Some((_, doc)) = docs.remove_if(&doc_id, |_, doc| doc.can_unload()) {
+                            tracing::info!("GCing doc");
                             doc.sync_kv().shutdown();
+                            break;
                         }
-
-                        docs.remove(&doc_id);
-                        break;
                     }
                 }
                 _ = cancellation_token.cancelled() => {
@@ -347,16 +347,14 @@ impl Server {
         &self,
         doc_id: &str,
     ) -> Result<MappedRef<String, DocWithSyncKv, DocWithSyncKv>> {
-        if !self.docs.contains_key(doc_id) {
+        // The document can be unloaded at any time until this gets a reference to it.
+        loop {
+            if let Some(doc) = self.docs.get(doc_id) {
+                return Ok(doc.map(|d| d));
+            }
             tracing::info!(doc_id=?doc_id, "Loading doc");
             self.load_doc(doc_id).await?;
         }
-
-        Ok(self
-            .docs
-            .get(doc_id)
-            .ok_or_else(|| anyhow!("Failed to get-or-create doc"))?
-            .map(|d| d))
     }
 
     pub fn check_auth(
@@ -1236,6 +1234,34 @@ mod test {
         stream.read_exact(&mut response).await.unwrap();
         assert_eq!(response, expected);
         stream
+    }
+
+    #[tokio::test]
+    async fn test_doc_stays_loaded_until_it_is_saved() {
+        let dir = temp_dir();
+        let mut server = file_server(&dir, None).await;
+        server.checkpoint_freq = Duration::from_millis(10);
+
+        let doc = server.get_or_create_doc("doc").await.unwrap();
+        // Saving "doc/data.ysweet" fails while "doc" is a file.
+        std::fs::remove_dir_all(dir.join("doc")).unwrap();
+        std::fs::write(dir.join("doc"), "").unwrap();
+        doc.apply_update(&update_with_text("edit")).unwrap();
+        drop(doc);
+        tokio::time::sleep(server.checkpoint_freq * 20).await;
+        assert!(server.docs.contains_key("doc"));
+
+        std::fs::remove_file(dir.join("doc")).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !server.doc_worker_tracker.is_empty() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("The document is still loaded");
+        assert!(server.docs.is_empty());
+        assert_eq!(saved_text(&dir, "doc").await, "edit");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

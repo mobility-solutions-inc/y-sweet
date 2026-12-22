@@ -31,6 +31,11 @@ impl DocWithSyncKv {
         self.sync_kv.clone()
     }
 
+    /// Whether no connection uses the document and nothing is left to save.
+    pub fn can_unload(&self) -> bool {
+        Arc::strong_count(&self.awareness) == 1 && self.sync_kv.is_saved()
+    }
+
     pub async fn new<F>(
         key: &str,
         store: Option<Arc<Box<dyn Store>>>,
@@ -193,5 +198,22 @@ mod test {
 
         let snapshot = store.data.get("doc1/data.ysweet").unwrap().clone();
         assert_eq!(snapshot, hex(SNAPSHOT_0_9_1));
+    }
+
+    #[tokio::test]
+    async fn can_unload_once_unused_and_saved() {
+        let store = MemoryStore::default();
+        let doc = DocWithSyncKv::new("doc1", Some(Arc::new(Box::new(store))), || (), false)
+            .await
+            .unwrap();
+        doc.apply_update(&updates().0).unwrap();
+        assert!(!doc.can_unload());
+        doc.sync_kv().persist().await.unwrap();
+        assert!(doc.can_unload());
+
+        let connection = doc.awareness();
+        assert!(!doc.can_unload());
+        drop(connection);
+        assert!(doc.can_unload());
     }
 }
