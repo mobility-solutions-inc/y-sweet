@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeAll, afterAll } from 'vitest'
+import { describe, expect, test, beforeAll, afterAll, vi } from 'vitest'
 import { DocumentManager, YSweetError } from '@y-sweet/sdk'
 import type { YSweetProviderParams, AuthEndpoint } from '@y-sweet/react'
 import { createYjsProvider as createYjsProvider_ } from '@y-sweet/react'
@@ -114,6 +114,32 @@ describe.each(CONFIGURATIONS)(
 
       await waitForProviderSync(provider)
     })
+
+    // The link contains the client token, so it must not be logged unless asked for.
+    test.each([
+      { showDebuggerLink: undefined, logged: false },
+      { showDebuggerLink: true, logged: true },
+    ])(
+      'Debugger link with showDebuggerLink: $showDebuggerLink is logged: $logged',
+      async ({ showDebuggerLink, logged }) => {
+        const docResult = await DOCUMENT_MANANGER.createDoc()
+        const getClientToken = async () => await DOCUMENT_MANANGER.getClientToken(docResult)
+        const log = vi.spyOn(console, 'log')
+
+        try {
+          const provider = createYjsProvider(new Y.Doc(), docResult.docId, getClientToken, {
+            connect: false,
+            showDebuggerLink,
+          })
+          await provider.connect()
+
+          expect(provider.status).toBe('connected')
+          expect(log.mock.calls.flat().join().includes('debugger.y-sweet.dev')).toBe(logged)
+        } finally {
+          log.mockRestore()
+        }
+      },
+    )
 
     test('Update doc and fetch as update', async () => {
       const docResult = await DOCUMENT_MANANGER.createDoc()

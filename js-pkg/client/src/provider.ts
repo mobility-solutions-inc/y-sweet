@@ -98,7 +98,10 @@ export interface YSweetProviderParams {
    */
   offlineSupport?: boolean
 
-  /** Whether to show the debugger link. Defaults to true. */
+  /**
+   * Whether to log a link to the Y-Sweet debugger in the console. The link contains the client
+   * token, which gives access to the document. Defaults to `false`.
+   */
   showDebuggerLink?: boolean
 
   /** Whether to warn when closing tab with unsynchronized changes. Defaults to false. */
@@ -161,7 +164,7 @@ export class YSweetProvider {
   private connectionTimeoutHandle: ReturnType<typeof setTimeout> | null = null
 
   private reconnectSleeper: Sleeper | null = null
-  private showDebuggerLink = true
+  private showDebuggerLink = false
 
   private indexedDBProvider: IndexedDBProvider | null = null
 
@@ -201,7 +204,7 @@ export class YSweetProvider {
       validateClientToken(this.clientToken, this.docId)
     }
 
-    this.showDebuggerLink = extraOptions.showDebuggerLink !== false
+    this.showDebuggerLink = extraOptions.showDebuggerLink === true
 
     // Sets up some event handlers for y-websocket compatibility.
     new WebSocketCompatLayer(this)
