@@ -607,7 +607,8 @@ async fn handle_socket_upgrade(
     authorization: Authorization,
     State(server_state): State<Arc<Server>>,
 ) -> Result<Response, AppError> {
-    if !matches!(authorization, Authorization::Full) && !server_state.docs.contains_key(&doc_id) {
+    // A read-only client can open any document that exists, but it can't create one.
+    if !matches!(authorization, Authorization::Full) && !server_state.doc_exists(&doc_id).await {
         return Err(AppError(
             StatusCode::NOT_FOUND,
             anyhow!("Doc {} not found", doc_id),
@@ -1198,6 +1199,34 @@ mod test {
             assert_eq!(body, expected_body);
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn test_read_only_client_can_open_a_doc_that_is_not_in_memory() {
+        let dir = temp_dir();
+        file_server(&dir, None)
+            .await
+            .load_doc("saved")
+            .await
+            .unwrap();
+
+        let auth = Authenticator::gen_key().unwrap();
+        let [saved, missing] = ["saved", "missing"].map(|doc_id| {
+            let expiration = ExpirationTimeEpochMillis(u64::MAX);
+            let token = auth.gen_doc_token(doc_id, Authorization::ReadOnly, expiration);
+            format!("/d/{doc_id}/ws/{doc_id}?token={token}")
+        });
+        let server = Arc::new(file_server(&dir, Some(auth)).await);
+        let (addr, _) = spawn_server(&server, true, SHUTDOWN_TIMEOUT).await;
+        let open = |path| tokio_tungstenite::connect_async(format!("ws://{addr}{path}"));
+
+        open(saved).await.unwrap();
+
+        // It can't create a document.
+        let error = open(missing).await.unwrap_err();
+        assert_eq!(error.to_string(), "HTTP error: 404 Not Found");
+        assert!(!server.doc_exists("missing").await);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn update_with_text(text: &str) -> Vec<u8> {
