@@ -31,9 +31,10 @@ pub struct SyncKv {
     data: Arc<Mutex<BTreeMap<Vec<u8>, Vec<u8>>>>,
     store: Option<Arc<Box<dyn Store>>>,
     key: String,
+    /// Whether the document has changed since the last snapshot.
     dirty: AtomicBool,
-    /// Whether the store has this document. A new document is saved even without edits. Otherwise
-    /// it would be gone once the server unloads it or restarts.
+    /// Whether the store has the last snapshot. A new document isn't stored yet, so it is saved
+    /// even without edits. Otherwise it would be gone once the server unloads it or restarts.
     stored: AtomicBool,
     dirty_callback: Box<dyn Fn() + Send + Sync>,
     shutdown: AtomicBool,
@@ -81,23 +82,20 @@ impl SyncKv {
     }
 
     pub async fn persist(&self) -> Result<(), Box<dyn std::error::Error>> {
-        // Only persist if the document has changed or is new. Clear the flag before taking the
-        // snapshot, so that an edit made while the snapshot is being saved sets it again.
-        let dirty = self.dirty.swap(false, Ordering::SeqCst);
-        if !dirty && self.stored.load(Ordering::SeqCst) {
+        // Clear `dirty` before taking the snapshot, so that an edit made while the snapshot is
+        // being saved sets it again. Clear `stored` before that, so that `is_saved` is false
+        // during the whole save.
+        if self.dirty.load(Ordering::SeqCst) {
+            self.stored.store(false, Ordering::SeqCst);
+            self.dirty.store(false, Ordering::SeqCst);
+        }
+
+        // Only persist if the document has changed or is new, or if the last save failed.
+        if self.stored.load(Ordering::SeqCst) {
             tracing::info!("Not persisting, no changes detected");
             return Ok(());
         }
 
-        let result = self.persist_snapshot().await;
-        match &result {
-            Ok(()) => self.stored.store(true, Ordering::SeqCst),
-            Err(_) => self.dirty.store(true, Ordering::SeqCst),
-        }
-        result
-    }
-
-    async fn persist_snapshot(&self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(store) = &self.store {
             let snapshot = {
                 let data = self.data.lock().unwrap();
@@ -107,7 +105,14 @@ impl SyncKv {
             tracing::info!(size=?snapshot.len(), "Persisting snapshot");
             store.set(&self.key, snapshot).await?;
         }
+        self.stored.store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    /// Whether nothing is left to save.
+    pub fn is_saved(&self) -> bool {
+        // The order matters, because `persist` changes `stored` first.
+        !self.dirty.load(Ordering::SeqCst) && self.stored.load(Ordering::SeqCst)
     }
 
     #[cfg(test)]
@@ -438,6 +443,32 @@ pub(crate) mod test {
             .unwrap();
         assert_eq!(sync_kv.get(b"first"), Some(b"1".to_vec()));
         assert_eq!(sync_kv.get(b"second"), Some(b"2".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn is_saved_once_the_store_has_every_edit() {
+        let store = MemoryStore::default();
+        let sync_kv = SyncKv::new(Some(Arc::new(Box::new(store.clone()))), "foo", || ())
+            .await
+            .unwrap();
+        assert!(!sync_kv.is_saved(), "A new document");
+        sync_kv.persist().await.unwrap();
+        assert!(sync_kv.is_saved());
+
+        store.data.clear();
+        sync_kv.set(b"foo", b"bar");
+        assert!(!sync_kv.is_saved(), "Before the save");
+        let (result, ()) = tokio::join!(sync_kv.persist(), async {
+            assert!(store.data.is_empty(), "The save is already done");
+            assert!(!sync_kv.is_saved(), "During the save");
+        });
+        result.unwrap();
+        assert!(sync_kv.is_saved());
+
+        sync_kv.set(b"foo", b"baz");
+        store.fail.store(true, Ordering::SeqCst);
+        assert!(sync_kv.persist().await.is_err());
+        assert!(!sync_kv.is_saved(), "After a failed save");
     }
 
     #[tokio::test]
