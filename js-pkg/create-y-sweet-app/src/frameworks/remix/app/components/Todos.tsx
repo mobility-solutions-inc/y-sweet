@@ -1,9 +1,8 @@
 "use client";
 
-import { useMap, useYSweetDebugUrl } from "@y-sweet/react";
+import { useMap } from "@y-sweet/react";
 
 export function Todos() {
-  const debugUrl = useYSweetDebugUrl();
   const todos = useMap<boolean>("todos");
 
   return (
@@ -51,25 +50,6 @@ export function Todos() {
           <p className="col-start-2 text-xs text-gray-500">
             Y-Sweet's React hooks make it easy to use state that automatically
             syncs.
-          </p>
-        </li>
-        <li className="grid grid-cols-[auto_1fr] grid-auto-flow-row gap-x-4 gap-y-1 items-center">
-          <input
-            className="peer"
-            type="checkbox"
-            checked={todos.get("debug") || false}
-            onChange={(e) => todos.set("debug", e.target.checked)}
-          />
-          <p className="col-start-2 peer-checked:line-through">
-            Inspect your document in the{" "}
-            <a href={debugUrl} target="_blank">
-              Y-Sweet debugger
-            </a>
-            .
-          </p>
-          <p className="col-start-2 text-xs text-gray-500">
-            Y-Sweet lets you see the state of your document and everyone editing
-            it in real time.
           </p>
         </li>
       </ol>
