@@ -11,8 +11,6 @@ services:
       - Y_SWEET_AUTH=${Y_SWEET_AUTH:?Create .env first, as README.md explains}
     volumes:
       - ./data:/data
-    ports:
-      - "8080:8080"
 
   demos:
     restart: unless-stopped
@@ -20,14 +18,13 @@ services:
       context: ../examples/nextjs
     environment:
       - CONNECTION_STRING=ys://${Y_SWEET_SERVER_TOKEN:?Create .env first, as README.md explains}@y-sweet:8080
-    ports:
-      - "3000:3000"
 
   caddy:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
+    # Only Caddy is reachable from outside. It forwards requests to the other services.
     ports:
       - "80:80"
       - "443:443"
