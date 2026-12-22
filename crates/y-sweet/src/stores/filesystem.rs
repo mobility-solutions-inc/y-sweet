@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use std::{
     fs::{create_dir_all, remove_file, rename, File},
-    io::{self, Write},
+    io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
 };
 use tokio::{
@@ -59,7 +59,11 @@ impl Store for FileSystemStore {
 
     async fn exists(&self, key: &str) -> Result<bool> {
         let path = self.base_path.join(key);
-        Ok(path.exists())
+        path.try_exists().or_else(|e| match e.kind() {
+            // No file can have this name, for example because it's too long.
+            ErrorKind::InvalidFilename | ErrorKind::InvalidInput => Ok(false),
+            _ => Err(StoreError::ConnectionError(e.to_string())),
+        })
     }
 }
 
@@ -114,6 +118,16 @@ mod test {
             assert!(error.to_string().contains(reason), "{error}");
             assert_eq!(store.get(KEY).await.unwrap().unwrap(), b"old");
             assert!(!temp_path.exists());
+        }
+        std::fs::remove_dir_all(store.base_path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_file_with_an_impossible_name_does_not_exist() {
+        let (store, _) = store_with_file(b"").await;
+        for doc_id in ["a".repeat(1000), "\0".to_owned()] {
+            let key = format!("{doc_id}/data.ysweet");
+            assert!(!store.exists(&key).await.unwrap());
         }
         std::fs::remove_dir_all(store.base_path).unwrap();
     }
