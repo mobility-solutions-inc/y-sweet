@@ -41,7 +41,6 @@ You need a machine with Docker, and a domain that points to it. Ports 80 and 443
      y-sweet:
        image: ghcr.io/mobility-solutions-inc/y-sweet:latest
        restart: unless-stopped
-       stop_signal: SIGINT # Lets the server save recent edits before it stops.
        command: y-sweet serve /data --host 0.0.0.0
        environment:
          Y_SWEET_AUTH: "YOUR_KEY"
@@ -72,6 +71,12 @@ You need a machine with Docker, and a domain that points to it. Ports 80 and 443
    The log shows a connection string, like `yss://<server token>@y-sweet.example.com/`. Your app uses it to connect to the server, so keep it secret too.
 
 4. Give your app the connection string. Apps made with `create-y-sweet-app` read it from the `CONNECTION_STRING` environment variable.
+
+5. In `docker-compose.yml`, add `--prod` to the end of the server's `command`. This keeps the connection string out of the log, and hides error details from clients. Then restart the server:
+
+   ```bash
+   docker compose up -d
+   ```
 
 ## Docker Image
 

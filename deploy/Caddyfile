@@ -1,5 +1,5 @@
 http://localhost {
-    reverse_proxy /doc/ws/* y-sweet:8080
+    reverse_proxy /d/* y-sweet:8080
     reverse_proxy /* demos:3000
 }
 
@@ -8,6 +8,6 @@ http://localhost {
 # to reflect the domain.
 # 
 # example.com {
-#   reverse_proxy /doc/ws/* y-sweet:8080
+#   reverse_proxy /d/* y-sweet:8080
 #   reverse_proxy /* demos:3000
 # }
