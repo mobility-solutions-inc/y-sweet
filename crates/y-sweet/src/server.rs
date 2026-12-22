@@ -21,13 +21,17 @@ use futures::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     convert::Infallible,
-    sync::{Arc, RwLock},
+    sync::{Arc, Mutex, RwLock, Weak},
     time::Duration,
 };
 use tokio::{
     net::TcpListener,
-    sync::mpsc::{channel, Receiver},
+    sync::{
+        mpsc::{channel, Receiver},
+        OwnedMutexGuard,
+    },
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{span, Instrument, Level};
@@ -87,8 +91,30 @@ impl std::fmt::Display for AppError {
     }
 }
 
+/// A lock for each document. A lock only exists while something holds it or waits for it.
+#[derive(Default)]
+struct DocLocks(Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>);
+
+impl DocLocks {
+    async fn lock(&self, doc_id: &str) -> OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self.0.lock().unwrap();
+            let lock = locks
+                .get(doc_id)
+                .and_then(Weak::upgrade)
+                .unwrap_or_default();
+            locks.retain(|_, lock| lock.strong_count() > 0);
+            locks.insert(doc_id.to_owned(), Arc::downgrade(&lock));
+            lock
+        };
+        lock.lock_owned().await
+    }
+}
+
 pub struct Server {
     docs: Arc<DashMap<String, DocWithSyncKv>>,
+    /// Held while a document is loaded.
+    load_locks: DocLocks,
     doc_worker_tracker: TaskTracker,
     socket_tracker: TaskTracker,
     store: Option<Arc<Box<dyn Store>>>,
@@ -117,6 +143,7 @@ impl Server {
     ) -> Result<Self> {
         Ok(Self {
             docs: Arc::new(DashMap::new()),
+            load_locks: DocLocks::default(),
             doc_worker_tracker: TaskTracker::new(),
             socket_tracker: TaskTracker::new(),
             store: store.map(Arc::new),
@@ -152,6 +179,13 @@ impl Server {
     }
 
     pub async fn load_doc(&self, doc_id: &str) -> Result<()> {
+        // Several requests can ask for a document at once, for example when its clients reconnect
+        // after a restart. Load it once, so that they all edit the same copy.
+        let _lock = self.load_locks.lock(doc_id).await;
+        if self.docs.contains_key(doc_id) {
+            return Ok(());
+        }
+
         let (send, recv) = channel(1024);
 
         let dwskv = DocWithSyncKv::new(
@@ -915,12 +949,13 @@ fn get_authorization_from_plane_header(headers: HeaderMap) -> Result<Authorizati
 mod test {
     use super::*;
     use crate::stores::filesystem::FileSystemStore;
+    use futures::FutureExt;
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpStream,
         task::JoinHandle,
     };
-    use y_sweet_core::api_types::Authorization;
+    use y_sweet_core::{api_types::Authorization, store::Result as StoreResult};
     use yrs::{GetString, ReadTxn, Text, Transact};
 
     #[tokio::test]
@@ -1072,6 +1107,71 @@ mod test {
             shutdown_timeout,
         ));
         (addr, handle)
+    }
+
+    #[tokio::test]
+    async fn test_new_doc_is_saved_without_edits() {
+        let dir = temp_dir();
+        let doc_id = file_server(&dir, None).await.create_doc().await.unwrap();
+
+        let restarted = file_server(&dir, None).await;
+        assert!(restarted.doc_exists(&doc_id).await);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An empty store that lets other requests run while it loads a doc, like a store that is
+    /// reached over a network.
+    struct SlowStore;
+
+    #[async_trait::async_trait]
+    impl Store for SlowStore {
+        async fn init(&self) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn get(&self, _key: &str) -> StoreResult<Option<Vec<u8>>> {
+            tokio::task::yield_now().await;
+            Ok(None)
+        }
+
+        async fn set(&self, _key: &str, _value: Vec<u8>) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn remove(&self, _key: &str) -> StoreResult<()> {
+            Ok(())
+        }
+
+        async fn exists(&self, _key: &str) -> StoreResult<bool> {
+            Ok(false)
+        }
+    }
+
+    #[tokio::test]
+    async fn test_requests_at_the_same_time_share_one_copy_of_a_doc() {
+        let server = Server::new(
+            Some(Box::new(SlowStore)),
+            Duration::from_secs(60),
+            None,
+            None,
+            CancellationToken::new(),
+            true,
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        let open = || async { server.get_or_create_doc("doc").await.unwrap().awareness() };
+
+        // A request that goes away while it loads the doc doesn't block the others.
+        assert!(open().now_or_never().is_none());
+
+        let (first, second) = tokio::join!(open(), open());
+        assert!(Arc::ptr_eq(&first, &second));
+
+        // The lock for "doc" isn't kept.
+        server.load_doc("other").await.unwrap();
+        assert_eq!(server.load_locks.0.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

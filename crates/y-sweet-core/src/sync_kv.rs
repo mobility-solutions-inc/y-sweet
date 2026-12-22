@@ -32,6 +32,9 @@ pub struct SyncKv {
     store: Option<Arc<Box<dyn Store>>>,
     key: String,
     dirty: AtomicBool,
+    /// Whether the store has this document. A new document is saved even without edits. Otherwise
+    /// it would be gone once the server unloads it or restarts.
+    stored: AtomicBool,
     dirty_callback: Box<dyn Fn() + Send + Sync>,
     shutdown: AtomicBool,
 }
@@ -44,9 +47,11 @@ impl SyncKv {
     ) -> Result<Self> {
         let key = format!("{}/data.ysweet", key);
 
+        let mut stored = false;
         let data = if let Some(store) = &store {
             if let Some(snapshot) = store.get(&key).await.context("Failed to get from store.")? {
                 tracing::info!(size=?snapshot.len(), "Loaded snapshot");
+                stored = true;
                 decode_snapshot(&snapshot).context("Failed to deserialize.")?
             } else {
                 BTreeMap::new()
@@ -60,6 +65,7 @@ impl SyncKv {
             store,
             key,
             dirty: AtomicBool::new(false),
+            stored: AtomicBool::new(stored),
             dirty_callback: Box::new(callback),
             shutdown: AtomicBool::new(false),
         })
@@ -75,16 +81,18 @@ impl SyncKv {
     }
 
     pub async fn persist(&self) -> Result<(), Box<dyn std::error::Error>> {
-        // Only persist if actually dirty. Clear the flag before taking the snapshot, so that an
-        // edit made while the snapshot is being saved sets it again.
-        if !self.dirty.swap(false, Ordering::SeqCst) {
+        // Only persist if the document has changed or is new. Clear the flag before taking the
+        // snapshot, so that an edit made while the snapshot is being saved sets it again.
+        let dirty = self.dirty.swap(false, Ordering::SeqCst);
+        if !dirty && self.stored.load(Ordering::SeqCst) {
             tracing::info!("Not persisting, no changes detected");
             return Ok(());
         }
 
         let result = self.persist_snapshot().await;
-        if result.is_err() {
-            self.dirty.store(true, Ordering::SeqCst);
+        match &result {
+            Ok(()) => self.stored.store(true, Ordering::SeqCst),
+            Err(_) => self.dirty.store(true, Ordering::SeqCst),
         }
         result
     }
@@ -384,6 +392,29 @@ pub(crate) mod test {
     }
 
     #[tokio::test]
+    async fn persists_a_new_document_without_edits() {
+        let store = MemoryStore::default();
+        let sync_kv = SyncKv::new(Some(Arc::new(Box::new(store.clone()))), "foo", || ())
+            .await
+            .unwrap();
+
+        store.fail.store(true, Ordering::SeqCst);
+        assert!(sync_kv.persist().await.is_err());
+        store.fail.store(false, Ordering::SeqCst);
+        sync_kv.persist().await.unwrap();
+        assert_eq!(store.data.len(), 1);
+
+        // It isn't new anymore, neither here nor after it is loaded again.
+        let loaded = SyncKv::new(Some(Arc::new(Box::new(store.clone()))), "foo", || ())
+            .await
+            .unwrap();
+        store.data.clear();
+        sync_kv.persist().await.unwrap();
+        loaded.persist().await.unwrap();
+        assert!(store.data.is_empty());
+    }
+
+    #[tokio::test]
     async fn persists_an_edit_made_during_a_save() {
         let store = MemoryStore::default();
         let c = CallbackCounter::default();
@@ -415,6 +446,9 @@ pub(crate) mod test {
         let sync_kv = SyncKv::new(Some(Arc::new(Box::new(store.clone()))), "foo", || ())
             .await
             .unwrap();
+        // The document isn't new when the save fails.
+        sync_kv.persist().await.unwrap();
+        store.data.clear();
 
         sync_kv.set(b"foo", b"bar");
         store.fail.store(true, Ordering::SeqCst);

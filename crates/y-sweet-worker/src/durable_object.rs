@@ -63,14 +63,14 @@ impl YServe {
 
             let len = doc.sync_kv().len();
             console_log!("Persisting doc. Len = {}.", len);
-            let DocIdPair { doc, .. } = lazy_doc.insert(DocIdPair {
-                doc: Rc::new(doc),
-                id: doc_id.to_owned(),
-            });
             doc.sync_kv()
                 .persist()
                 .await
                 .map_err(|_| "Couldn't persist doc.")?;
+            *lazy_doc = Some(DocIdPair {
+                doc: Rc::new(doc),
+                id: doc_id.to_owned(),
+            });
         }
 
         lazy_doc
