@@ -8,9 +8,9 @@ First, run the development server:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser to see the app running. If you open it in multiple windows, you'll see that all the state in the app is automatically kept in sync!
+Open [http://localhost:5173](http://localhost:5173) in your browser to see the app running. If you open it in multiple windows, you'll see that all the state in the app is automatically kept in sync!
 
-You can start editing the page by modifying `app/page.tsx`.
+You can start editing the page by modifying `app/routes/_index.tsx`.
 
 ## Learn More
 
