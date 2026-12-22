@@ -36,6 +36,10 @@ pub struct SyncKv {
     /// Whether the store has the last snapshot. A new document isn't stored yet, so it is saved
     /// even without edits. Otherwise it would be gone once the server unloads it or restarts.
     stored: AtomicBool,
+    /// Whether the last save failed.
+    save_failed: AtomicBool,
+    /// Whether the save of an older snapshot failed, and no save has succeeded since then.
+    old_save_failed: AtomicBool,
     dirty_callback: Box<dyn Fn() + Send + Sync>,
     shutdown: AtomicBool,
 }
@@ -67,6 +71,8 @@ impl SyncKv {
             key,
             dirty: AtomicBool::new(false),
             stored: AtomicBool::new(stored),
+            save_failed: AtomicBool::new(false),
+            old_save_failed: AtomicBool::new(false),
             dirty_callback: Box::new(callback),
             shutdown: AtomicBool::new(false),
         })
@@ -88,6 +94,9 @@ impl SyncKv {
         if self.dirty.load(Ordering::SeqCst) {
             self.stored.store(false, Ordering::SeqCst);
             self.dirty.store(false, Ordering::SeqCst);
+            if self.save_failed.load(Ordering::SeqCst) {
+                self.old_save_failed.store(true, Ordering::SeqCst);
+            }
         }
 
         // Only persist if the document has changed or is new, or if the last save failed.
@@ -103,7 +112,15 @@ impl SyncKv {
             };
 
             tracing::info!(size=?snapshot.len(), "Persisting snapshot");
-            store.set(&self.key, snapshot).await?;
+            let result = store.set(&self.key, snapshot).await;
+            self.save_failed.store(result.is_err(), Ordering::SeqCst);
+            result?;
+
+            // A store that didn't answer may still carry out the failed save, and replace this
+            // snapshot with the older one. Another save later makes up for that.
+            if self.old_save_failed.swap(false, Ordering::SeqCst) {
+                self.mark_dirty();
+            }
         }
         self.stored.store(true, Ordering::SeqCst);
         Ok(())
@@ -493,5 +510,37 @@ pub(crate) mod test {
         store.fail.store(false, Ordering::SeqCst);
         sync_kv.persist().await.unwrap();
         assert_eq!(store.data.len(), 1);
+        assert!(sync_kv.is_saved());
+    }
+
+    #[tokio::test]
+    async fn persists_twice_after_an_older_version_failed() {
+        let store = MemoryStore::default();
+        let c = CallbackCounter::default();
+        let sync_kv = SyncKv::new(Some(Arc::new(Box::new(store.clone()))), "foo", c.callback())
+            .await
+            .unwrap();
+        sync_kv.persist().await.unwrap();
+
+        store.fail.store(true, Ordering::SeqCst);
+        sync_kv.set(b"foo", b"old");
+        assert!(sync_kv.persist().await.is_err());
+        sync_kv.set(b"foo", b"new");
+        assert!(sync_kv.persist().await.is_err());
+        assert!(sync_kv.persist().await.is_err());
+        store.fail.store(false, Ordering::SeqCst);
+        sync_kv.persist().await.unwrap();
+        assert_eq!(c.count(), 3);
+        assert!(!sync_kv.is_saved());
+
+        // One more save is enough, even if it doesn't succeed at first.
+        store.fail.store(true, Ordering::SeqCst);
+        assert!(sync_kv.persist().await.is_err());
+        store.fail.store(false, Ordering::SeqCst);
+        store.data.clear();
+        sync_kv.persist().await.unwrap();
+        assert_eq!(store.data.len(), 1);
+        assert_eq!(c.count(), 3);
+        assert!(sync_kv.is_saved());
     }
 }

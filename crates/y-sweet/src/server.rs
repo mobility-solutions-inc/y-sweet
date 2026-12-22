@@ -17,7 +17,7 @@ use axum::{
 };
 use axum_extra::typed_header::TypedHeader;
 use dashmap::{mapref::one::MappedRef, DashMap};
-use futures::{SinkExt, StreamExt};
+use futures::{stream, SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -473,13 +473,17 @@ impl Server {
         self.doc_worker_tracker.close();
         self.doc_worker_tracker.wait().await;
 
-        // The save loops ended when the shutdown began. Save the edits that arrived after that.
+        // The save loops ended when the shutdown began. Save the edits that arrived after that. One
+        // doc after the other would take too long if the store is slow, and all at once could need
+        // more connections than the system allows.
         let docs: Vec<_> = self.docs.iter().map(|doc| doc.sync_kv()).collect();
-        for sync_kv in docs {
-            if let Err(e) = sync_kv.persist().await {
-                tracing::error!(?e, "Error persisting.");
-            }
-        }
+        stream::iter(docs)
+            .for_each_concurrent(100, |sync_kv| async move {
+                if let Err(e) = sync_kv.persist().await {
+                    tracing::error!(?e, "Error persisting.");
+                }
+            })
+            .await;
 
         Ok(())
     }
@@ -1142,8 +1146,10 @@ mod test {
     }
 
     /// An empty store that lets other requests run while it loads a doc, like a store that is
-    /// reached over a network. A check of it never ends.
-    struct SlowStore;
+    /// reached over a network. A check of it never ends. It saves each doc once, and gives up after
+    /// 20 seconds when it should save the doc again.
+    #[derive(Default)]
+    struct SlowStore(DashMap<String, ()>);
 
     #[async_trait::async_trait]
     impl Store for SlowStore {
@@ -1160,8 +1166,12 @@ mod test {
             Ok(None)
         }
 
-        async fn set(&self, _key: &str, _value: Vec<u8>) -> StoreResult<()> {
-            Ok(())
+        async fn set(&self, key: &str, _value: Vec<u8>) -> StoreResult<()> {
+            if self.0.insert(key.to_owned(), ()).is_none() {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            Err(StoreError::ConnectionError("Test failure".to_owned()))
         }
 
         async fn remove(&self, _key: &str) -> StoreResult<()> {
@@ -1175,7 +1185,7 @@ mod test {
 
     #[tokio::test]
     async fn test_requests_at_the_same_time_share_one_copy_of_a_doc() {
-        let server = server_with_store(SlowStore, None).await;
+        let server = server_with_store(SlowStore::default(), None).await;
         let open = || async { server.get_or_create_doc("doc").await.unwrap().awareness() };
 
         // A request that goes away while it loads the doc doesn't block the others.
@@ -1312,7 +1322,7 @@ mod test {
 
     #[tokio::test(start_paused = true)]
     async fn test_check_store_does_not_wait_forever() {
-        let server = Arc::new(server_with_store(SlowStore, None).await);
+        let server = Arc::new(server_with_store(SlowStore::default(), None).await);
         let (answer, log) = check_store_and_log(&server).await;
         assert_eq!(answer, json!({"ok": false, "error": "Connection error."}));
         assert!(log.contains("No answer within 10s."), "{log}");
@@ -1454,6 +1464,24 @@ mod test {
             .unwrap();
         assert_eq!(saved_text(&dir, "doc").await, "saved");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_shutdown_saves_many_docs_at_the_same_time() {
+        let server = Arc::new(server_with_store(SlowStore::default(), None).await);
+        let edit = update_with_text("edit");
+        for i in 0..150 {
+            let doc = server.get_or_create_doc(&format!("doc{i}")).await.unwrap();
+            doc.apply_update(&edit).unwrap();
+        }
+        let (_, handle) = spawn_server(&server, true, SHUTDOWN_TIMEOUT).await;
+
+        let start = tokio::time::Instant::now();
+        server.cancellation_token.cancel();
+        handle.await.unwrap().unwrap();
+        // Each save loop tries twice, all at the same time. Then the server tries to save 100 docs
+        // at the same time, and then the other 50.
+        assert_eq!(start.elapsed().as_secs(), (2 + 2) * 20);
     }
 
     const TEST_PING_EVERY: Duration = Duration::from_millis(50);

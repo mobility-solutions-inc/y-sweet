@@ -16,7 +16,6 @@ single-threaded = []
 anyhow = "1.0.72"
 async-trait = "0.1.71"
 bincode = { version = "2.0.1", features = ["serde"] }
-bytes = "1.5.0"
 data-encoding = "2.4.0"
 rand = "0.10.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
@@ -31,6 +30,7 @@ yrs = { version = "0.28.2" }
 # Native S3 TLS uses an explicit provider; wasm uses the host's fetch/TLS stack.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+tokio = { version = "1.29.1", features = ["time"] }
 webpki-roots = "1"
 
 # rand 0.10 uses getrandom 0.4, which needs the wasm_js backend on
@@ -39,7 +39,7 @@ webpki-roots = "1"
 getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
-tokio = { version = "1.29.1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.29.1", features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 dashmap = "6.0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
