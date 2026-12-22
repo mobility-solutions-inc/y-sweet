@@ -1,6 +1,6 @@
 # Running a Y-Sweet server
 
-The [quickstart](https://docs.jamsocket.com/y-sweet/quickstart) guide provides instructions for using hosted Y-Sweet on Jamsocket, but if you prefer to host it on your own you have several options.
+You can run a Y-Sweet server on your own computer while you develop, and on your own server in production.
 
 ## Running a dev server
 
@@ -20,9 +20,58 @@ npx y-sweet@latest serve /path/to/data
 
 If the directory starts with `s3://`, Y-Sweet will treat it as an S3-compatible bucket path. In this case, Y-Sweet will pick up your local AWS credentials from the environment. If you do not have AWS credentials set up, you can set them up with `aws configure`.
 
-## Deploying to Jamsocket
+## Running a production server
 
-Run the Y-Sweet server on [Jamsocket's session backends](https://jamsocket.com/y-sweet). Check out the [quickstart](https://docs.jamsocket.com/y-sweet/quickstart) guide to get up and running in just a few minutes.
+In production, the server needs a key, a place to save documents, and HTTPS. This example runs it with Docker Compose and uses [Caddy](https://caddyserver.com) for HTTPS.
+
+You need a machine with Docker, and a domain that points to it. Ports 80 and 443 must be open.
+
+1. Create a key for the server:
+
+   ```bash
+   npx y-sweet@latest gen-auth
+   ```
+
+   This prints a `y-sweet serve --auth` command that ends with the key. Keep the key secret, because anyone who has it can open every document.
+
+2. On the machine, save this as `docker-compose.yml`. Replace `YOUR_KEY` with the key, and `y-sweet.example.com` with your domain in both places.
+
+   ```yaml
+   services:
+     y-sweet:
+       image: ghcr.io/mobility-solutions-inc/y-sweet:latest
+       restart: unless-stopped
+       stop_signal: SIGINT # Lets the server save recent edits before it stops.
+       command: y-sweet serve /data --host 0.0.0.0
+       environment:
+         Y_SWEET_AUTH: "YOUR_KEY"
+         Y_SWEET_URL_PREFIX: "https://y-sweet.example.com"
+       volumes:
+         - ./data:/data
+
+     caddy:
+       image: caddy:2
+       restart: unless-stopped
+       command: caddy reverse-proxy --from y-sweet.example.com --to y-sweet:8080
+       ports:
+         - "80:80"
+         - "443:443"
+       volumes:
+         - ./caddy:/data
+   ```
+
+   Documents are saved in `./data`, and Caddy's certificates in `./caddy`.
+
+3. Start the server and read its log:
+
+   ```bash
+   docker compose up -d
+   docker compose logs y-sweet
+   ```
+
+   The log shows a connection string, like `yss://<server token>@y-sweet.example.com/`. Your app uses it to connect to the server, so keep it secret too.
+
+4. Give your app the connection string. Apps made with `create-y-sweet-app` read it from the `CONNECTION_STRING` environment variable.
 
 ## Docker Image
 

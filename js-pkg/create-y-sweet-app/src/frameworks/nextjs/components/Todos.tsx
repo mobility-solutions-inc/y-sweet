@@ -60,37 +60,36 @@ export function Todos() {
           <input
             className="peer"
             type="checkbox"
-            checked={todos.get("account") || false}
-            onChange={(e) => todos.set("account", e.target.checked)}
+            checked={todos.get("authkey") || false}
+            onChange={(e) => todos.set("authkey", e.target.checked)}
           />
           <p className="col-start-2 peer-checked:line-through">
-            Sign up for{" "}
-            <a href="https://auth.jamsocket.com/en/signup" target="_blank">
-              Jamsocket
-            </a>
-            .
+            Create a key for your server with{" "}
+            <code>npx y-sweet@latest gen-auth</code>.
           </p>
           <p className="col-start-2 text-xs text-gray-500">
-            Jamsocket makes it easy to host Y-Sweet services.
+            Without a key, anyone who can reach your server can read and edit
+            your documents.
           </p>
         </li>
         <li className="grid grid-cols-[auto_1fr] grid-auto-flow-row gap-x-4 gap-y-1 items-center">
           <input
             className="peer"
             type="checkbox"
-            checked={todos.get("service") || false}
-            onChange={(e) => todos.set("service", e.target.checked)}
+            checked={todos.get("server") || false}
+            onChange={(e) => todos.set("server", e.target.checked)}
           />
           <p className="col-start-2 peer-checked:line-through">
-            Create a Y-Sweet service in the{" "}
-            <a href="https://app.jamsocket.com" target="_blank">
-              Jamsocket dashboard
-            </a>
-            .
+            Use the key to run your own Y-Sweet server.
           </p>
           <p className="col-start-2 text-xs text-gray-500">
-            Y-Sweet is Jamsocket's service for building collaborative apps using
-            Yjs.
+            <a
+              href="https://github.com/mobility-solutions-inc/y-sweet/blob/main/docs/running.md#running-a-production-server"
+              target="_blank"
+            >
+              This guide
+            </a>{" "}
+            shows how to save your documents and set up HTTPS.
           </p>
         </li>
         <li className="grid grid-cols-[auto_1fr] grid-auto-flow-row gap-x-4 gap-y-1 items-center">
@@ -101,7 +100,7 @@ export function Todos() {
             onChange={(e) => todos.set("connstring", e.target.checked)}
           />
           <p className="col-start-2 peer-checked:line-through">
-            Generate a connection string for your new Y-Sweet service.
+            Copy the connection string that your server prints.
           </p>
           <p className="col-start-2 text-xs text-gray-500">
             A connection string is like an API key that tells your Next.js app
