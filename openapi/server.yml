@@ -114,7 +114,12 @@ paths:
   /check_store:
     post:
       summary: Check Store Health
-      description: Checks whether we can connect to the underlying data store.
+      description: |
+        Checks whether we can use the underlying data store right now. For S3, this asks whether the
+        bucket exists and whether the credentials are valid. For a folder, this writes a small file
+        and removes it again.
+
+        If the check fails, the status is also 200. `ok` is then `false`, and `error` has the reason.
       security:
         - bearerAuth: []
       responses:

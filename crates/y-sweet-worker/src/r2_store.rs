@@ -29,6 +29,11 @@ impl Store for R2Store {
         Ok(())
     }
 
+    async fn check(&self) -> Result<()> {
+        // It doesn't matter whether this object exists, only that R2 answers.
+        self.exists("check").await.map(|_| ())
+    }
+
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
         let object = self
             .bucket

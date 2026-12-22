@@ -126,11 +126,17 @@ impl S3Store {
         }
     }
 
+    /// Checks the bucket. Does nothing if that succeeded before.
     pub async fn init(&self) -> Result<()> {
-        if self._bucket_checked.get().is_some() {
-            return Ok(());
+        if self._bucket_checked.get().is_none() {
+            self.check().await?;
+            self._bucket_checked.get_or_init(|| ());
         }
+        Ok(())
+    }
 
+    /// Asks S3 whether the bucket exists and whether the credentials are valid.
+    pub async fn check(&self) -> Result<()> {
         let action = self.bucket.head_bucket(Some(&self.credentials));
         let result = self.store_request(Method::HEAD, action, None).await;
 
@@ -138,17 +144,12 @@ impl S3Store {
             // Normally a 404 indicates that we are attempting to fetch an object that does
             // not exist, but we have only attempted to retrieve a bucket, so here it
             // indicates that the bucket does not exist.
-            Err(StoreError::DoesNotExist(_)) => {
-                return Err(StoreError::BucketDoesNotExist(
-                    "Bucket does not exist.".to_string(),
-                ))
-            }
-            Err(e) => return Err(e),
-            Ok(response) => response,
-        };
-
-        self._bucket_checked.set(()).unwrap();
-        Ok(())
+            Err(StoreError::DoesNotExist(_)) => Err(StoreError::BucketDoesNotExist(
+                "Bucket does not exist.".to_string(),
+            )),
+            Err(e) => Err(e),
+            Ok(_) => Ok(()),
+        }
     }
 
     fn prefixed_key(&self, key: &str) -> String {
@@ -219,6 +220,10 @@ impl Store for S3Store {
         self.init().await
     }
 
+    async fn check(&self) -> Result<()> {
+        self.check().await
+    }
+
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
         self.get(key).await
     }
@@ -243,6 +248,10 @@ impl Store for S3Store {
         self.init().await
     }
 
+    async fn check(&self) -> Result<()> {
+        self.check().await
+    }
+
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
         self.get(key).await
     }
@@ -263,20 +272,61 @@ impl Store for S3Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
 
-    #[tokio::test]
-    async fn connection_error_has_the_reason_but_not_the_signature() {
-        let store = S3Store::new(S3Config {
+    fn store_at(endpoint: String) -> S3Store {
+        S3Store::new(S3Config {
             key: "key".to_owned(),
-            // Nothing listens on this port.
-            endpoint: "http://127.0.0.1:1".to_owned(),
+            endpoint,
             secret: "secret".to_owned(),
             token: Some("token".to_owned()),
             bucket: "bucket".to_owned(),
             region: "region".to_owned(),
             bucket_prefix: None,
             path_style: true,
+        })
+    }
+
+    #[tokio::test]
+    async fn check_asks_s3_every_time() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let store = store_at(format!("http://{}", listener.local_addr().unwrap()));
+        thread::spawn(move || {
+            for status in [
+                "200 OK",
+                "503 Down",
+                "403 Forbidden",
+                "404 Not Found",
+                "200 OK",
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let _ = socket.read(&mut [0; 4096]).unwrap();
+                write!(socket, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\n").unwrap();
+            }
         });
+
+        // Only the first call sends a request.
+        store.init().await.unwrap();
+        store.init().await.unwrap();
+
+        for expected in [
+            "Connection error.",
+            "Not authorized.",
+            "Bucket does not exist.",
+        ] {
+            assert_eq!(store.check().await.unwrap_err().summary(), expected);
+        }
+        store.check().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn connection_error_has_the_reason_but_not_the_signature() {
+        // Nothing listens on this port.
+        let store = store_at("http://127.0.0.1:1".to_owned());
         let error = store.init().await.unwrap_err().to_string();
         assert!(error.contains("(http://127.0.0.1:1/bucket/)"), "{error}");
         assert!(error.contains("tcp connect error"), "{error}");

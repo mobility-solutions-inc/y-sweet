@@ -15,12 +15,26 @@ pub enum StoreError {
     ConnectionError(String),
 }
 
+impl StoreError {
+    /// The kind of error, without details such as the address of the store.
+    pub fn summary(&self) -> &'static str {
+        match self {
+            Self::BucketDoesNotExist(_) => "Bucket does not exist.",
+            Self::DoesNotExist(_) => "Unknown error.",
+            Self::NotAuthorized(_) => "Not authorized.",
+            Self::ConnectionError(_) => "Connection error.",
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 #[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 pub trait Store: 'static {
     async fn init(&self) -> Result<()>;
+    /// Checks whether the store works right now.
+    async fn check(&self) -> Result<()>;
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>>;
     async fn set(&self, key: &str, value: Vec<u8>) -> Result<()>;
     async fn remove(&self, key: &str) -> Result<()>;
@@ -31,6 +45,8 @@ pub trait Store: 'static {
 #[async_trait]
 pub trait Store: Send + Sync {
     async fn init(&self) -> Result<()>;
+    /// Checks whether the store works right now.
+    async fn check(&self) -> Result<()>;
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>>;
     async fn set(&self, key: &str, value: Vec<u8>) -> Result<()>;
     async fn remove(&self, key: &str) -> Result<()>;
