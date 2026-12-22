@@ -17,6 +17,9 @@ export default defineConfig({
         v3_throwAbortReason: true,
         v3_singleFetch: true,
         v3_lazyRouteDiscovery: true,
+        // Find the app's packages when the dev server starts. Without this, the
+        // first page load after installing a React package can be blank.
+        unstable_optimizeDeps: true,
       },
     }),
     tsconfigPaths(),
