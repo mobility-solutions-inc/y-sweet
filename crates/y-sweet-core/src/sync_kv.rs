@@ -260,6 +260,10 @@ pub(crate) mod test {
             Ok(())
         }
 
+        async fn check(&self) -> Result<()> {
+            Ok(())
+        }
+
         async fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
             Ok(self.data.get(key).map(|v| v.clone()))
         }

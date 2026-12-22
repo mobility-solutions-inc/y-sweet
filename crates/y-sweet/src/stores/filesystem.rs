@@ -6,7 +6,7 @@ use std::{
 };
 use tokio::{
     runtime::{Handle, RuntimeFlavor},
-    task::block_in_place,
+    task::{block_in_place, spawn_blocking},
 };
 use y_sweet_core::store::{Result, Store, StoreError};
 
@@ -27,6 +27,20 @@ impl Store for FileSystemStore {
         Ok(())
     }
 
+    async fn check(&self) -> Result<()> {
+        let path = self.base_path.join(format!(".check-{}", nanoid::nanoid!()));
+        // On another thread, so that the caller can stop waiting if the disk hangs.
+        spawn_blocking(move || {
+            // A disk that is full or read-only can still be read, so try to save something.
+            write_file(&path, &[0; 4096])?;
+            remove_file(&path)
+        })
+        .await
+        .map_err(io::Error::from)
+        .flatten()
+        .map_err(write_error)
+    }
+
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
         let path = self.base_path.join(key);
         let contents = std::fs::read(path);
@@ -39,7 +53,10 @@ impl Store for FileSystemStore {
 
     async fn set(&self, key: &str, value: Vec<u8>) -> Result<()> {
         let path = self.base_path.join(key);
-        let write = || write_file(&path, &value);
+        let write = || {
+            create_dir_all(path.parent().expect("Bad parent"))?;
+            write_file(&path, &value)
+        };
         // Waiting for the disk takes a while, so let other tasks continue on another thread. Only
         // the multi-threaded runtime can do that. With `spawn_blocking`, a save would go on after
         // its caller gave up, and two saves of the same document could collide.
@@ -47,7 +64,7 @@ impl Store for FileSystemStore {
             Ok(RuntimeFlavor::MultiThread) => block_in_place(write),
             _ => write(),
         };
-        result.map_err(|e| StoreError::ConnectionError(format!("Error writing file: {e}")))
+        result.map_err(write_error)
     }
 
     async fn remove(&self, key: &str) -> Result<()> {
@@ -67,11 +84,13 @@ impl Store for FileSystemStore {
     }
 }
 
+fn write_error(error: io::Error) -> StoreError {
+    StoreError::ConnectionError(format!("Error writing file: {error}"))
+}
+
 /// Creates or replaces a file. If that fails, for example because the disk is full, or if the
 /// server is killed meanwhile, the previous version stays as it was.
 fn write_file(path: &Path, contents: &[u8]) -> io::Result<()> {
-    create_dir_all(path.parent().expect("Bad parent"))?;
-
     // The name is always the same, so the next save overwrites a file that a crash left behind.
     let temp_path = path.with_added_extension("tmp");
     let result = File::create(&temp_path)
@@ -120,6 +139,15 @@ mod test {
             assert!(!temp_path.exists());
         }
         std::fs::remove_dir_all(store.base_path).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn test_check_fails_if_files_can_only_be_read() {
+        // Nobody can create files here, not even root.
+        let store = FileSystemStore::new("/proc".into()).unwrap();
+        assert!(store.get("version").await.unwrap().is_some());
+        assert!(store.check().await.is_err());
     }
 
     #[tokio::test]

@@ -15,7 +15,6 @@ use y_sweet_core::{
     },
     auth::{Authenticator, ExpirationTimeEpochMillis, DEFAULT_EXPIRATION_SECONDS},
     doc_sync::DocWithSyncKv,
-    store::StoreError,
 };
 
 pub mod config;
@@ -173,16 +172,9 @@ async fn check_store(
     check_server_token(&req, ctx.data.auth()?)?;
 
     let store = ctx.data.store();
-    let result = store.init().await;
-
-    let result = match result {
-        Ok(_) => json!({"ok": true}),
-        Err(StoreError::ConnectionError(_)) => json!({"ok": false, "error": "Connection error."}),
-        Err(StoreError::BucketDoesNotExist(_)) => {
-            json!({"ok": false, "error": "Bucket does not exist."})
-        }
-        Err(StoreError::NotAuthorized(_)) => json!({"ok": false, "error": "Not authorized."}),
-        _ => json!({"ok": false, "error": "Unknown error."}),
+    let result = match store.check().await {
+        Ok(()) => json!({"ok": true}),
+        Err(e) => json!({"ok": false, "error": e.summary()}),
     };
 
     Ok(result)

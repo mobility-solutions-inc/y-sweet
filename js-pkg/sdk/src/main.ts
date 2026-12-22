@@ -41,6 +41,11 @@ export class DocumentManager {
     this.client = new HttpClient(baseUrl, token)
   }
 
+  /**
+   * Checks whether the y-sweet server can use its storage right now.
+   *
+   * @returns A {@link CheckStoreResult}. If the storage doesn't work, `ok` is `false` and `error` has the reason.
+   */
   public async checkStore(): Promise<CheckStoreResult> {
     return (await (await this.client.request('check_store', 'POST', {})).json()) as CheckStoreResult
   }

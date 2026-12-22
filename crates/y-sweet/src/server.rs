@@ -44,7 +44,7 @@ use y_sweet_core::{
     auth::{Authenticator, ExpirationTimeEpochMillis, DEFAULT_EXPIRATION_SECONDS},
     doc_connection::DocConnection,
     doc_sync::DocWithSyncKv,
-    store::Store,
+    store::{Store, StoreError},
     sync::awareness::Awareness,
     sync_kv::SyncKv,
 };
@@ -61,6 +61,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 // How long a shutdown waits for open requests. Docker kills a server that takes longer than 10
 // seconds to stop, so this leaves time to save.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+// How long the store has to answer a check, before the server reports that it doesn't work.
+const CHECK_STORE_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn current_time_epoch_millis() -> u64 {
     let now = std::time::SystemTime::now();
@@ -799,12 +801,20 @@ async fn check_store(
 ) -> Result<Json<Value>, AppError> {
     server_state.check_auth(auth_header)?;
 
-    if server_state.store.is_none() {
+    let Some(store) = &server_state.store else {
         return Ok(Json(json!({"ok": false, "error": "No store set."})));
     };
 
-    // The check_store endpoint for the native server is kind of moot, since
-    // the server will not start if store is not ok.
+    let result = tokio::time::timeout(CHECK_STORE_TIMEOUT, store.check())
+        .await
+        .unwrap_or_else(|_| {
+            let reason = format!("No answer within {CHECK_STORE_TIMEOUT:?}.");
+            Err(StoreError::ConnectionError(reason))
+        });
+    if let Err(e) = result {
+        tracing::error!("Store check failed: {e}");
+        return Ok(Json(json!({"ok": false, "error": e.summary()})));
+    }
     Ok(Json(json!({"ok": true})))
 }
 
@@ -1085,11 +1095,11 @@ mod test {
         std::env::temp_dir().join(format!("y-sweet-test-{}", nanoid::nanoid!()))
     }
 
-    async fn file_server(dir: &std::path::Path, authenticator: Option<Authenticator>) -> Server {
+    async fn server_with_store(store: impl Store + 'static, auth: Option<Authenticator>) -> Server {
         Server::new(
-            Some(Box::new(FileSystemStore::new(dir.to_owned()).unwrap())),
+            Some(Box::new(store)),
             Duration::from_secs(60),
-            authenticator,
+            auth,
             None,
             CancellationToken::new(),
             true,
@@ -1098,6 +1108,10 @@ mod test {
         )
         .await
         .unwrap()
+    }
+
+    async fn file_server(dir: &std::path::Path, auth: Option<Authenticator>) -> Server {
+        server_with_store(FileSystemStore::new(dir.to_owned()).unwrap(), auth).await
     }
 
     /// Serves `server` until its cancellation token is cancelled.
@@ -1128,13 +1142,17 @@ mod test {
     }
 
     /// An empty store that lets other requests run while it loads a doc, like a store that is
-    /// reached over a network.
+    /// reached over a network. A check of it never ends.
     struct SlowStore;
 
     #[async_trait::async_trait]
     impl Store for SlowStore {
         async fn init(&self) -> StoreResult<()> {
             Ok(())
+        }
+
+        async fn check(&self) -> StoreResult<()> {
+            std::future::pending().await
         }
 
         async fn get(&self, _key: &str) -> StoreResult<Option<Vec<u8>>> {
@@ -1157,18 +1175,7 @@ mod test {
 
     #[tokio::test]
     async fn test_requests_at_the_same_time_share_one_copy_of_a_doc() {
-        let server = Server::new(
-            Some(Box::new(SlowStore)),
-            Duration::from_secs(60),
-            None,
-            None,
-            CancellationToken::new(),
-            true,
-            None,
-            false,
-        )
-        .await
-        .unwrap();
+        let server = server_with_store(SlowStore, None).await;
         let open = || async { server.get_or_create_doc("doc").await.unwrap().awareness() };
 
         // A request that goes away while it loads the doc doesn't block the others.
@@ -1239,6 +1246,14 @@ mod test {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Writes what this thread logs to a file, until the guard is dropped. Messages can get lost if
+    /// another test logs the same ones without this.
+    fn log_to(path: &std::path::Path) -> tracing::subscriber::DefaultGuard {
+        let file = std::fs::File::create(path).unwrap();
+        let subscriber = tracing_subscriber::fmt().with_writer(Mutex::new(file));
+        tracing::subscriber::set_default(subscriber.finish())
+    }
+
     #[tokio::test]
     async fn test_storage_error_is_not_reported_as_a_missing_doc() {
         let dir = temp_dir();
@@ -1249,9 +1264,7 @@ mod test {
         let server = Arc::new(file_server(&dir, Some(auth)).await);
         let (addr, _) = spawn_server(&server, true, SHUTDOWN_TIMEOUT).await;
 
-        let log = std::fs::File::create(dir.join("log")).unwrap();
-        let subscriber = tracing_subscriber::fmt().with_writer(Mutex::new(log));
-        let _guard = tracing::subscriber::set_default(subscriber.finish());
+        let _guard = log_to(&dir.join("log"));
         // Looking for "doc/data.ysweet" fails while "doc" is a file.
         std::fs::write(dir.join("doc"), "").unwrap();
 
@@ -1267,6 +1280,42 @@ mod test {
         let error = r#"Failed to look up doc "doc": Error connecting to store. Not a directory"#;
         assert_eq!(log.matches(error).count(), 2, "{log}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The answer to a `check_store` request, and what the server logs meanwhile.
+    async fn check_store_and_log(server: &Arc<Server>) -> (Value, String) {
+        let path = temp_dir();
+        let guard = log_to(&path);
+        let result = check_store(AuthHeader(None), State(server.clone())).await;
+        drop(guard);
+
+        let log = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        (result.unwrap().0, log)
+    }
+
+    #[tokio::test]
+    async fn test_check_store_reports_a_storage_error() {
+        let dir = temp_dir();
+        let server = Arc::new(file_server(&dir, None).await);
+        let (answer, log) = check_store_and_log(&server).await;
+        assert_eq!(answer, json!({"ok": true}));
+        assert_eq!(log, "");
+
+        // This only works for an empty folder, so the check left nothing behind.
+        std::fs::remove_dir(&dir).unwrap();
+        let (answer, log) = check_store_and_log(&server).await;
+        assert_eq!(answer, json!({"ok": false, "error": "Connection error."}));
+        let error = "Store check failed: Error connecting to store. Error writing file: No such";
+        assert!(log.contains(error), "{log}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_check_store_does_not_wait_forever() {
+        let server = Arc::new(server_with_store(SlowStore, None).await);
+        let (answer, log) = check_store_and_log(&server).await;
+        assert_eq!(answer, json!({"ok": false, "error": "Connection error."}));
+        assert!(log.contains("No answer within 10s."), "{log}");
     }
 
     fn update_with_text(text: &str) -> Vec<u8> {
