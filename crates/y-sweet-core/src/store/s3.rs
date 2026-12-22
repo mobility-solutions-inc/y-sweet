@@ -27,6 +27,14 @@ pub struct S3Config {
 
 const PRESIGNED_URL_DURATION: Duration = Duration::from_secs(60 * 60);
 
+fn connection_error(mut error: reqwest::Error) -> StoreError {
+    // The query contains the signature. Anyone who finds it in a log could access the object.
+    if let Some(url) = error.url_mut() {
+        url.set_query(None);
+    }
+    StoreError::ConnectionError(format!("{:#}", anyhow::Error::from(error)))
+}
+
 pub struct S3Store {
     bucket: Bucket,
     _bucket_checked: OnceLock<()>,
@@ -90,7 +98,7 @@ impl S3Store {
 
         let response = match response {
             Ok(response) => response,
-            Err(e) => return Err(StoreError::ConnectionError(e.to_string())),
+            Err(e) => return Err(connection_error(e)),
         };
 
         match response.status() {
@@ -114,7 +122,7 @@ impl S3Store {
     async fn read_response_bytes(response: Response) -> Result<Bytes> {
         match response.bytes().await {
             Ok(bytes) => Ok(bytes),
-            Err(e) => Err(StoreError::ConnectionError(e.to_string())),
+            Err(e) => Err(connection_error(e)),
         }
     }
 
@@ -249,5 +257,28 @@ impl Store for S3Store {
 
     async fn exists(&self, key: &str) -> Result<bool> {
         self.exists(key).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn connection_error_has_the_reason_but_not_the_signature() {
+        let store = S3Store::new(S3Config {
+            key: "key".to_owned(),
+            // Nothing listens on this port.
+            endpoint: "http://127.0.0.1:1".to_owned(),
+            secret: "secret".to_owned(),
+            token: Some("token".to_owned()),
+            bucket: "bucket".to_owned(),
+            region: "region".to_owned(),
+            bucket_prefix: None,
+            path_style: true,
+        });
+        let error = store.init().await.unwrap_err().to_string();
+        assert!(error.contains("(http://127.0.0.1:1/bucket/)"), "{error}");
+        assert!(error.contains("tcp connect error"), "{error}");
     }
 }

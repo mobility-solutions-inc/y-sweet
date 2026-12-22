@@ -59,7 +59,8 @@ impl Store for FileSystemStore {
 
     async fn exists(&self, key: &str) -> Result<bool> {
         let path = self.base_path.join(key);
-        Ok(path.exists())
+        path.try_exists()
+            .map_err(|e| StoreError::ConnectionError(e.to_string()))
     }
 }
 

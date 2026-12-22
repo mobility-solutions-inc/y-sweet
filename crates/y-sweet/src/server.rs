@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use axum::{
     body::Bytes,
     extract::{
@@ -73,6 +73,9 @@ pub struct AppError(StatusCode, anyhow::Error);
 impl std::error::Error for AppError {}
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        if self.0.is_server_error() {
+            tracing::error!("Request failed: {:#}", self.1);
+        }
         (self.0, format!("Something went wrong: {}", self.1)).into_response()
     }
 }
@@ -157,23 +160,36 @@ impl Server {
         })
     }
 
-    pub async fn doc_exists(&self, doc_id: &str) -> bool {
+    pub async fn doc_exists(&self, doc_id: &str) -> Result<bool> {
         if self.docs.contains_key(doc_id) {
-            return true;
+            return Ok(true);
         }
         if let Some(store) = &self.store {
             store
                 .exists(&format!("{}/data.ysweet", doc_id))
                 .await
-                .unwrap_or_default()
+                .with_context(|| format!("Failed to look up doc {doc_id:?}"))
         } else {
-            false
+            Ok(false)
         }
+    }
+
+    async fn check_doc_exists(&self, doc_id: &str) -> Result<(), AppError> {
+        let exists = self
+            .doc_exists(doc_id)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        if !exists {
+            Err((StatusCode::NOT_FOUND, anyhow!("Doc {} not found", doc_id)))?;
+        }
+        Ok(())
     }
 
     pub async fn create_doc(&self) -> Result<String> {
         let doc_id = nanoid::nanoid!();
-        self.load_doc(&doc_id).await?;
+        self.load_doc(&doc_id)
+            .await
+            .context("Failed to create doc")?;
         tracing::info!(doc_id=?doc_id, "Created doc");
         Ok(doc_id)
     }
@@ -353,7 +369,9 @@ impl Server {
                 return Ok(doc.map(|d| d));
             }
             tracing::info!(doc_id=?doc_id, "Loading doc");
-            self.load_doc(doc_id).await?;
+            self.load_doc(doc_id)
+                .await
+                .with_context(|| format!("Failed to load doc {doc_id:?}"))?;
         }
     }
 
@@ -579,10 +597,9 @@ async fn update_doc_inner(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    if let Err(err) = dwskv.apply_update(&body) {
-        tracing::error!(?err, "Failed to apply update");
-        return Err(AppError(StatusCode::INTERNAL_SERVER_ERROR, err));
-    }
+    dwskv
+        .apply_update(&body)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     Ok(StatusCode::OK.into_response())
 }
@@ -606,11 +623,8 @@ async fn handle_socket_upgrade(
     State(server_state): State<Arc<Server>>,
 ) -> Result<Response, AppError> {
     // A read-only client can open any document that exists, but it can't create one.
-    if !matches!(authorization, Authorization::Full) && !server_state.doc_exists(&doc_id).await {
-        return Err(AppError(
-            StatusCode::NOT_FOUND,
-            anyhow!("Doc {} not found", doc_id),
-        ));
+    if !matches!(authorization, Authorization::Full) {
+        server_state.check_doc_exists(&doc_id).await?;
     }
 
     let dwskv = server_state
@@ -824,17 +838,14 @@ async fn new_doc(
         server_state
             .get_or_create_doc(doc_id.as_str())
             .await
-            .map_err(|e| {
-                tracing::error!(?e, "Failed to create doc");
-                (StatusCode::INTERNAL_SERVER_ERROR, e)
-            })?;
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
         doc_id
     } else {
-        server_state.create_doc().await.map_err(|d| {
-            tracing::error!(?d, "Failed to create doc");
-            (StatusCode::INTERNAL_SERVER_ERROR, d)
-        })?
+        server_state
+            .create_doc()
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?
     };
 
     Ok(Json(NewDocResponse { doc_id }))
@@ -855,9 +866,7 @@ async fn auth_doc(
         ..
     }) = body.unwrap_or_default();
 
-    if !server_state.doc_exists(&doc_id).await {
-        Err((StatusCode::NOT_FOUND, anyhow!("Doc {} not found", doc_id)))?;
-    }
+    server_state.check_doc_exists(&doc_id).await?;
 
     let valid_for_seconds = valid_for_seconds.unwrap_or(DEFAULT_EXPIRATION_SECONDS);
     let expiration_time =
@@ -1114,7 +1123,7 @@ mod test {
         let doc_id = file_server(&dir, None).await.create_doc().await.unwrap();
 
         let restarted = file_server(&dir, None).await;
-        assert!(restarted.doc_exists(&doc_id).await);
+        assert!(restarted.doc_exists(&doc_id).await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1173,6 +1182,16 @@ mod test {
         assert_eq!(server.load_locks.0.lock().unwrap().len(), 1);
     }
 
+    /// Sends a request without a body, and returns the whole response.
+    async fn send(addr: std::net::SocketAddr, head: &str) -> String {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        let request = format!("{head}\r\nHost: x\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        response
+    }
+
     #[tokio::test]
     async fn test_redact_errors() {
         for (redact_errors, expected_body) in [
@@ -1184,14 +1203,7 @@ mod test {
             let server = Arc::new(file_server(&dir, Some(auth)).await);
             let (addr, _) = spawn_server(&server, redact_errors, SHUTDOWN_TIMEOUT).await;
 
-            let mut stream = TcpStream::connect(addr).await.unwrap();
-            stream
-                .write_all(b"GET /d/doc/as-update HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
-                .await
-                .unwrap();
-            let mut response = String::new();
-            stream.read_to_string(&mut response).await.unwrap();
-
+            let response = send(addr, "GET /d/doc/as-update HTTP/1.1").await;
             let (head, body) = response.split_once("\r\n\r\n").unwrap();
             assert!(head.starts_with("HTTP/1.1 401 "), "{head}");
             assert_eq!(body, expected_body);
@@ -1223,7 +1235,37 @@ mod test {
         // It can't create a document.
         let error = open(missing).await.unwrap_err();
         assert_eq!(error.to_string(), "HTTP error: 404 Not Found");
-        assert!(!server.doc_exists("missing").await);
+        assert!(!server.doc_exists("missing").await.unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_storage_error_is_not_reported_as_a_missing_doc() {
+        let dir = temp_dir();
+        let auth = Authenticator::gen_key().unwrap();
+        let server_token = auth.server_token().to_owned();
+        let expiration = ExpirationTimeEpochMillis(u64::MAX);
+        let viewer_token = auth.gen_doc_token("doc", Authorization::ReadOnly, expiration);
+        let server = Arc::new(file_server(&dir, Some(auth)).await);
+        let (addr, _) = spawn_server(&server, true, SHUTDOWN_TIMEOUT).await;
+
+        let log = std::fs::File::create(dir.join("log")).unwrap();
+        let subscriber = tracing_subscriber::fmt().with_writer(Mutex::new(log));
+        let _guard = tracing::subscriber::set_default(subscriber.finish());
+        // Looking for "doc/data.ysweet" fails while "doc" is a file.
+        std::fs::write(dir.join("doc"), "").unwrap();
+
+        let auth_doc = "POST /doc/doc/auth HTTP/1.1\r\nAuthorization: Bearer";
+        let response = send(addr, &format!("{auth_doc} {server_token}")).await;
+        assert!(response.starts_with("HTTP/1.1 500 "), "{response}");
+
+        let url = format!("ws://{addr}/d/doc/ws/doc?token={viewer_token}");
+        let error = tokio_tungstenite::connect_async(url).await.unwrap_err();
+        assert_eq!(error.to_string(), "HTTP error: 500 Internal Server Error");
+
+        let log = std::fs::read_to_string(dir.join("log")).unwrap();
+        let error = r#"Failed to look up doc "doc": Error connecting to store. Not a directory"#;
+        assert_eq!(log.matches(error).count(), 2, "{log}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
