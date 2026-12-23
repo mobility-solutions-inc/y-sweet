@@ -16,6 +16,17 @@
     "**/node_modules/**",
     "js-pkg/create-y-sweet-app/src/frameworks/**"
   ],
+  "customManagers": [
+    {
+      "description": "The SeaweedFS image that the S3 tests run. Renovate doesn't look for images in shell scripts by itself.",
+      "customType": "regex",
+      "managerFilePatterns": ["tests/test-with-seaweedfs.sh"],
+      "matchStrings": [
+        "(?<depName>chrislusf/seaweedfs):(?<currentValue>\\S+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "description": "The releaser publishes these packages and moves every in-repo reference to them in lockstep.",
