@@ -33,7 +33,7 @@ jobs:
       run: cargo build
       working-directory: crates
     - name: Run integration tests
-      run: npm test
+      run: ./test-with-seaweedfs.sh
       working-directory: tests
       timeout-minutes: 4
 
