@@ -25,4 +25,5 @@ For an S3 server other than AWS, set Y_SWEET_S3_ENDPOINT as well. Each run saves
 new folder below the prefix, and doesn't delete them.
 
 `./test-with-seaweedfs.sh` runs the tests with [SeaweedFS](https://github.com/seaweedfs/seaweedfs).
-It starts SeaweedFS in Docker, sets all of these env vars, and removes the container afterwards.
+It starts SeaweedFS in Docker, sets all of these env vars, and removes the container afterwards. It
+fails if the tests didn't save anything in S3. CI runs the tests with this script.
