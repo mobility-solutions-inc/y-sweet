@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'child_process'
 import { execSync, spawn } from 'child_process'
+import { randomUUID } from 'crypto'
 import { rmSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
 
@@ -17,6 +18,37 @@ interface S3Config {
 export interface ServerConfiguration {
   useAuth: boolean
   s3?: S3Config
+}
+
+function readS3Config(): S3Config | undefined {
+  const {
+    Y_SWEET_S3_ACCESS_KEY_ID: aws_access_key_id,
+    Y_SWEET_S3_SECRET_KEY: aws_secret_key,
+    Y_SWEET_S3_REGION: aws_region,
+    Y_SWEET_S3_ENDPOINT: endpoint,
+    Y_SWEET_S3_BUCKET_NAME: bucket_name,
+    Y_SWEET_S3_BUCKET_PREFIX: bucket_prefix,
+  } = process.env
+
+  if (aws_access_key_id && aws_secret_key && aws_region && bucket_name && bucket_prefix) {
+    return { bucket_name, bucket_prefix, endpoint, aws_access_key_id, aws_region, aws_secret_key }
+  }
+}
+
+/** The S3 server to test with, if the environment variables in the README are set. */
+export const S3_CONFIG = readS3Config()
+
+/** An empty folder in the bucket, and the environment variables that y-sweet needs to use it. */
+export function s3Store(s3: S3Config): { path: string; env: Record<string, string> } {
+  return {
+    path: `s3://${s3.bucket_name}/${s3.bucket_prefix}/${randomUUID()}`,
+    env: {
+      AWS_ACCESS_KEY_ID: s3.aws_access_key_id,
+      AWS_SECRET_ACCESS_KEY: s3.aws_secret_key,
+      AWS_REGION: s3.aws_region,
+      ...(s3.endpoint && { AWS_ENDPOINT_URL_S3: s3.endpoint, AWS_S3_USE_PATH_STYLE: 'true' }),
+    },
+  }
 }
 
 function configToString(configuration: ServerConfiguration) {
@@ -68,8 +100,9 @@ export class Server {
       cwd: CRATE_BASE,
     })
 
+    const store = configuration.s3 ? s3Store(configuration.s3) : { path: this.dataDir, env: {} }
     const binary = join(process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'y-sweet')
-    let command = `${binary} serve --port ${this.port} ${this.dataDir} --prod`
+    let command = `${binary} serve --port ${this.port} ${store.path} --prod`
     if (auth) {
       command += ` --auth=${auth.private_key}`
     }
@@ -84,7 +117,7 @@ export class Server {
       stdio: 'ignore',
       // Run in its own process group so cleanup also stops the server, not just the shell.
       detached: true,
-      env: { RUST_BACKTRACE: '1', ...process.env },
+      env: { RUST_BACKTRACE: '1', ...process.env, ...store.env },
     })
     console.log('Done spawning server.')
 
