@@ -2672,7 +2672,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "bincode",
- "bytes",
  "dashmap",
  "data-encoding",
  "getrandom 0.4.4",

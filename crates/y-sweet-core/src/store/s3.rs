@@ -1,11 +1,12 @@
 use super::{Result, StoreError};
 use crate::store::Store;
 use async_trait::async_trait;
-use bytes::Bytes;
 use reqwest::{Client, Method, Response, StatusCode, Url};
 use rusty_s3::{Bucket, Credentials, S3Action};
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -27,6 +28,30 @@ pub struct S3Config {
 
 const PRESIGNED_URL_DURATION: Duration = Duration::from_secs(60 * 60);
 
+/// How long S3 may take to answer, or to send the next part of a document. Without a limit, a
+/// request that S3 never answers would block its document until the server restarts. Kubernetes
+/// kills a server that takes longer than 30 seconds to stop, so this leaves time to try again.
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long an upload may take. A slow one looks the same as one that S3 never answers, so a large
+/// document gets more time: 20 seconds for each MB. The connection can still be too slow for that,
+/// so each failure doubles the time for the document's next upload (up to 8 times as long), and
+/// each success halves it again.
+fn upload_timeout(bytes: usize, doublings: u32) -> Duration {
+    (TIMEOUT + Duration::from_micros(20 * bytes as u64)) * 2u32.pow(doublings)
+}
+
+/// Waits for an answer, but not longer than `TIMEOUT`. In a Cloudflare worker, there is no limit.
+async fn limited<T>(answer: impl Future<Output = reqwest::Result<T>>) -> Result<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let answer = tokio::time::timeout(TIMEOUT, answer)
+        .await
+        .map_err(|_| StoreError::ConnectionError(format!("No answer within {TIMEOUT:?}.")))?;
+    #[cfg(target_arch = "wasm32")]
+    let answer = answer.await;
+    answer.map_err(connection_error)
+}
+
 fn connection_error(mut error: reqwest::Error) -> StoreError {
     // The query contains the signature. Anyone who finds it in a log could access the object.
     if let Some(url) = error.url_mut() {
@@ -39,6 +64,8 @@ pub struct S3Store {
     bucket: Bucket,
     _bucket_checked: OnceLock<()>,
     client: Client,
+    /// How many times the time for an upload is doubled, for each key where that isn't 0.
+    doublings: Mutex<HashMap<String, u32>>,
     credentials: Credentials,
     prefix: Option<String>,
 }
@@ -74,6 +101,7 @@ impl S3Store {
             bucket,
             _bucket_checked: OnceLock::new(),
             client,
+            doublings: Mutex::default(),
             credentials,
             prefix: config.bucket_prefix,
         }
@@ -83,22 +111,16 @@ impl S3Store {
         &self,
         method: Method,
         action: A,
-        body: Option<Vec<u8>>,
+        upload: Option<(Duration, Vec<u8>)>,
     ) -> Result<Response> {
         let url = action.sign(PRESIGNED_URL_DURATION);
-        let mut request = self.client.request(method, url);
+        let request = self.client.request(method, url);
 
-        request = if let Some(body) = body {
-            request.body(body.to_vec())
+        let response = if let Some((timeout, body)) = upload {
+            let request = request.timeout(timeout).body(body);
+            request.send().await.map_err(connection_error)?
         } else {
-            request
-        };
-
-        let response = request.send().await;
-
-        let response = match response {
-            Ok(response) => response,
-            Err(e) => return Err(connection_error(e)),
+            limited(request.send()).await?
         };
 
         match response.status() {
@@ -119,11 +141,18 @@ impl S3Store {
         }
     }
 
-    async fn read_response_bytes(response: Response) -> Result<Bytes> {
-        match response.bytes().await {
-            Ok(bytes) => Ok(bytes),
-            Err(e) => Err(connection_error(e)),
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn read_response_bytes(mut response: Response) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        while let Some(part) = limited(response.chunk()).await? {
+            bytes.extend_from_slice(&part);
         }
+        Ok(bytes)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    async fn read_response_bytes(response: Response) -> Result<Vec<u8>> {
+        Ok(limited(response.bytes()).await?.to_vec())
     }
 
     /// Checks the bucket. Does nothing if that succeeded before.
@@ -169,10 +198,7 @@ impl S3Store {
         let response = self.store_request(Method::GET, object_get, None).await;
 
         match response {
-            Ok(response) => {
-                let result = Self::read_response_bytes(response).await?;
-                Ok(Some(result.to_vec()))
-            }
+            Ok(response) => Ok(Some(Self::read_response_bytes(response).await?)),
             Err(StoreError::DoesNotExist(_)) => Ok(None),
             Err(e) => Err(e),
         }
@@ -184,8 +210,21 @@ impl S3Store {
         let action = self
             .bucket
             .put_object(Some(&self.credentials), &prefixed_key);
-        self.store_request(Method::PUT, action, Some(value)).await?;
-        Ok(())
+
+        let doublings = self.doublings.lock().unwrap().remove(key).unwrap_or(0);
+        let upload = (upload_timeout(value.len(), doublings), value);
+        let result = self.store_request(Method::PUT, action, Some(upload)).await;
+        let doublings = match result {
+            Ok(_) => doublings.saturating_sub(1),
+            Err(_) => (doublings + 1).min(3),
+        };
+        if doublings > 0 {
+            self.doublings
+                .lock()
+                .unwrap()
+                .insert(key.to_owned(), doublings);
+        }
+        result.map(|_| ())
     }
 
     async fn remove(&self, key: &str) -> Result<()> {
@@ -273,9 +312,14 @@ impl Store for S3Store {
 mod tests {
     use super::*;
     use std::{
+        future::pending,
         io::{Read, Write},
         net::TcpListener,
         thread,
+    };
+    use tokio::{
+        io::AsyncWriteExt,
+        time::{sleep, timeout, Instant},
     };
 
     fn store_at(endpoint: String) -> S3Store {
@@ -330,5 +374,86 @@ mod tests {
         let error = store.init().await.unwrap_err().to_string();
         assert!(error.contains("(http://127.0.0.1:1/bucket/)"), "{error}");
         assert!(error.contains("tcp connect error"), "{error}");
+    }
+
+    /// S3 ignores the first requests, answers the next one with one of `parts` every 15 seconds, and
+    /// ignores the others. It closes all connections after 20 minutes.
+    async fn slow_store(ignored: usize, parts: &'static [&'static str]) -> S3Store {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let store = store_at(format!("http://{}", listener.local_addr().unwrap()));
+        store._bucket_checked.set(()).unwrap();
+        let s3 = async move {
+            let mut sockets = Vec::new();
+            for _ in 0..ignored {
+                sockets.push(listener.accept().await.unwrap());
+            }
+            let (mut socket, _) = listener.accept().await.unwrap();
+            for part in parts {
+                sleep(Duration::from_secs(15)).await;
+                socket.write_all(part.as_bytes()).await.unwrap();
+            }
+            pending::<()>().await;
+        };
+        tokio::spawn(timeout(Duration::from_secs(20 * 60), s3));
+        // A paused clock jumps to the next timer without waiting for the network. This timer
+        // makes it jump in small steps.
+        tokio::spawn(async {
+            loop {
+                sleep(Duration::from_millis(100)).await;
+            }
+        });
+        store
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_if_s3_does_not_answer() {
+        let store = slow_store(0, &[]).await;
+
+        let start = Instant::now();
+        let error = store.get("key").await.unwrap_err().to_string();
+        assert!(error.contains("No answer within 20s."), "{error}");
+        assert_eq!(start.elapsed().as_secs(), 20);
+
+        // A large document gets more time.
+        for (key, size, limit) in [("small", 1_000, 20), ("large", 1_000_000, 40)] {
+            let start = Instant::now();
+            let error = store.set(key, vec![0; size]).await.unwrap_err();
+            assert!(error.to_string().contains("timed out"), "{error}");
+            assert_eq!(start.elapsed().as_secs(), limit);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn gives_an_upload_more_time_after_a_failure() {
+        let store = slow_store(3, &["HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"]).await;
+        for (key, saved, seconds) in [
+            ("a", false, 20),
+            ("a", false, 40),
+            ("b", false, 20),
+            ("a", true, 15),
+            ("a", false, 40),
+            ("a", false, 80),
+            ("a", false, 160),
+            ("a", false, 160),
+            ("b", false, 40),
+        ] {
+            let start = Instant::now();
+            assert_eq!(store.set(key, vec![0; 1_000]).await.is_ok(), saved);
+            assert_eq!(start.elapsed().as_secs(), seconds);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_while_s3_sends_a_document() {
+        const HEAD: &str = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n";
+
+        let store = slow_store(0, &[HEAD, "a", "b", "c"]).await;
+        assert_eq!(store.get("key").await.unwrap().unwrap(), b"abc");
+
+        let store = slow_store(0, &[HEAD, "a", "b"]).await;
+        let start = Instant::now();
+        let error = store.get("key").await.unwrap_err().to_string();
+        assert!(error.contains("No answer within 20s."), "{error}");
+        assert_eq!(start.elapsed().as_secs(), 3 * 15 + 20);
     }
 }
