@@ -8,7 +8,7 @@ import type { AddressInfo } from 'net'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import * as Y from 'yjs'
-import { CRATE_BASE } from './server'
+import { CRATE_BASE, S3_CONFIG, s3Store } from './server'
 
 const BINARY = resolve(CRATE_BASE, process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'y-sweet')
 const TEN_MINUTES_IN_MS = 10 * 60 * 1_000
@@ -81,6 +81,14 @@ test.each(['SIGTERM', 'SIGINT'] as const)('serve saves on %s', async (signal) =>
 
   await expectEditToSurvive(signal, '/d/mydoc', ['serve', dataDir])
 })
+
+if (S3_CONFIG) {
+  const { path, env } = s3Store(S3_CONFIG)
+
+  test('serve saves to S3 on SIGTERM', async () => {
+    await expectEditToSurvive('SIGTERM', '/d/mydoc', ['serve', path], env)
+  })
+}
 
 test('serve-doc saves on SIGTERM', async () => {
   // An S3 server that keeps objects in memory. Saving takes a while, as it does over a network.

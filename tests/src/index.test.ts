@@ -5,7 +5,7 @@ import { createYjsProvider as createYjsProvider_ } from '@y-sweet/react'
 import { WebSocket } from 'ws'
 import * as Y from 'yjs'
 import type { ServerConfiguration } from './server'
-import { Server } from './server'
+import { S3_CONFIG, Server } from './server'
 import { waitForProviderSync, waitForProviderSyncChanges } from './util'
 
 /**
@@ -28,24 +28,7 @@ function createYjsProvider(
 
 const CONFIGURATIONS: ServerConfiguration[] = [{ useAuth: false }, { useAuth: true }]
 
-const S3_ACCESS_KEY_ID = process.env.Y_SWEET_S3_ACCESS_KEY_ID
-const S3_SECRET_KEY = process.env.Y_SWEET_S3_SECRET_KEY
-const S3_REGION = process.env.Y_SWEET_S3_REGION
-const S3_BUCKET_PREFIX = process.env.Y_SWEET_S3_BUCKET_PREFIX
-const S3_BUCKET_NAME = process.env.Y_SWEET_S3_BUCKET_NAME
-//run s3 tests if env vars set
-if (S3_ACCESS_KEY_ID && S3_REGION && S3_SECRET_KEY && S3_BUCKET_PREFIX && S3_BUCKET_NAME) {
-  CONFIGURATIONS.push({
-    useAuth: true,
-    s3: {
-      bucket_name: S3_BUCKET_NAME,
-      bucket_prefix: S3_BUCKET_PREFIX,
-      aws_access_key_id: S3_ACCESS_KEY_ID,
-      aws_region: S3_REGION,
-      aws_secret_key: S3_SECRET_KEY,
-    },
-  })
-}
+if (S3_CONFIG) CONFIGURATIONS.push({ useAuth: true, s3: S3_CONFIG })
 
 const TEN_MINUTES_IN_MS = 10 * 60 * 1_000
 
