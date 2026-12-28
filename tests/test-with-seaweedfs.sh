@@ -16,7 +16,7 @@ container=$(docker run -d -p 127.0.0.1::8333 \
   -e AWS_ACCESS_KEY_ID="$Y_SWEET_S3_ACCESS_KEY_ID" \
   -e AWS_SECRET_ACCESS_KEY="$Y_SWEET_S3_SECRET_KEY" \
   -e S3_BUCKET="$Y_SWEET_S3_BUCKET_NAME" \
-  chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 \
+  chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef \
   mini -master.telemetry=false)
 trap 'docker rm -fv "$container" > /dev/null' EXIT
 trap 'exit 1' HUP INT TERM
