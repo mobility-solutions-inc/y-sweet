@@ -98,6 +98,9 @@ impl DurableObject for YServe {
             .get_async("/doc/ws/:doc_id", websocket_connect)
             .get_async("/doc/:doc_id/as-update", as_update)
             .post_async("/doc/:doc_id/update", update_doc)
+            .get_async("/d/:doc_id/as-update", as_update)
+            .post_async("/d/:doc_id/update", update_doc)
+            .get_async("/d/:doc_id/ws/:doc_id2", websocket_connect)
             .run(req, env)
             .await
     }
