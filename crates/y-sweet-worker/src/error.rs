@@ -45,7 +45,7 @@ impl Error {
             Self::NoSuchDocument => 404,
             Self::UpstreamConnectionError => 500,
             Self::ExpectedClientAuthHeader => 401,
-            Self::BadClientAuthHeader => 403,
+            Self::BadClientAuthHeader => 401,
             Self::InternalError => 500,
             Self::BadRequest => 400,
             Self::InvalidDocName => 400,

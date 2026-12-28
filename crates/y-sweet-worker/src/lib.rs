@@ -42,7 +42,11 @@ pub fn router(
         .post_async("/doc/:doc_id/auth", auth_doc_handler)
         .get_async("/doc/:doc_id/as-update", as_update_handler)
         .post_async("/doc/:doc_id/update", update_handler)
-        .get_async("/doc/ws/:doc_id", forward_to_durable_object))
+        .get_async("/doc/ws/:doc_id", forward_to_durable_object)
+        // The endpoints below the `baseUrl` of a client token.
+        .get_async("/d/:doc_id/as-update", single_doc_handler)
+        .post_async("/d/:doc_id/update", single_doc_handler)
+        .get_async("/d/:doc_id/ws/:doc_id2", forward_to_durable_object))
 }
 
 #[cfg(feature = "fetch-event")]
@@ -85,6 +89,46 @@ fn check_server_token(
         }
     }
     Ok(())
+}
+
+/// Checks the client token of a request that reads or updates a document over HTTP.
+fn check_doc_token(
+    req: &Request,
+    auth: Option<&Authenticator>,
+    doc_id: &str,
+) -> std::result::Result<(), Error> {
+    let Some(auth) = auth else {
+        return Ok(());
+    };
+
+    let auth_header = req
+        .headers()
+        .get("Authorization")
+        .map_err(|_| Error::ExpectedClientAuthHeader)?
+        .ok_or(Error::ExpectedClientAuthHeader)?;
+    let token = auth_header
+        .strip_prefix("Bearer ")
+        .ok_or(Error::BadClientAuthHeader)?;
+
+    match auth.verify_doc_token(token, doc_id, get_time_millis_since_epoch()) {
+        Ok(Authorization::Full) => Ok(()),
+        // Non-full authorization is not supported on the worker.
+        Ok(Authorization::ReadOnly) | Err(_) => Err(Error::BadClientAuthHeader),
+    }
+}
+
+async fn single_doc_handler(
+    req: Request,
+    mut ctx: RouteContext<ServerContext>,
+) -> Result<Response> {
+    let doc_id = ctx.param("doc_id").unwrap().to_string();
+
+    let auth = ctx.data.auth();
+    if let Err(e) = auth.and_then(|auth| check_doc_token(&req, auth, &doc_id)) {
+        return e.into();
+    }
+
+    forward_to_durable_object_with_doc_id(req, ctx, &doc_id).await
 }
 
 async fn as_update_handler(req: Request, mut ctx: RouteContext<ServerContext>) -> Result<Response> {
@@ -221,7 +265,7 @@ async fn auth_doc(
         .auth()?
         .map(|auth| auth.gen_doc_token(&doc_id, body.authorization, expiration_time));
 
-    let url = if let Some(url_prefix) = &ctx.data.config.url_prefix {
+    let (url, base_url) = if let Some(url_prefix) = &ctx.data.config.url_prefix {
         let mut parsed = Url::parse(url_prefix).map_err(|_| Error::ConfigurationError {
             field: "url_prefix".to_string(),
             value: url_prefix.to_string(),
@@ -236,7 +280,11 @@ async fn auth_doc(
                 })
             }
         };
-        format!("{parsed}/doc/ws")
+        let url_prefix = url_prefix.trim_end_matches('/');
+        (
+            format!("{parsed}/doc/ws"),
+            format!("{url_prefix}/d/{doc_id}"),
+        )
     } else {
         let host = req
             .headers()
@@ -253,14 +301,21 @@ async fn auth_doc(
             .map(|d| d == "https")
             .unwrap_or_default();
 
-        let scheme = if use_https { "wss" } else { "ws" };
+        let (scheme, base_scheme) = if use_https {
+            ("wss", "https")
+        } else {
+            ("ws", "http")
+        };
 
-        format!("{scheme}://{host}/doc/ws")
+        (
+            format!("{scheme}://{host}/doc/ws"),
+            format!("{base_scheme}://{host}/d/{doc_id}"),
+        )
     };
 
     Ok(ClientToken {
         url,
-        base_url: None,
+        base_url: Some(base_url),
         authorization: body.authorization,
         doc_id: doc_id.to_string(),
         token,
@@ -272,6 +327,11 @@ async fn forward_to_durable_object(
     mut ctx: RouteContext<ServerContext>,
 ) -> Result<Response> {
     let doc_id = ctx.param("doc_id").unwrap().to_string();
+
+    // Below the `baseUrl`, the doc_id appears twice in the URL for Yjs compatibility.
+    if ctx.param("doc_id2").is_some_and(|id| *id != doc_id) {
+        return Error::BadRequest.into();
+    }
 
     if let Some(auth) = ctx.data.auth().unwrap() {
         // Read query params.
